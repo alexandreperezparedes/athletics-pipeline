@@ -1,0 +1,6 @@
+id,name,surname,birthdate,gender,category,license
+A001,Juan,García,2008-05-15,M,SUB16,CAT12345
+A002,María,López,2006-08-22,F,SUB18,CAT12346
+A003,Carlos,Martínez,2010-03-10,M,SUB14,CAT12347
+A004,Laura,Fernández,2005-11-30,F,SUB20,CAT12348
+A005,Pedro,Sánchez,1995-07-18,M,SENIOR,CAT12349

@@ -1,0 +1,71 @@
+[project]
+name = "athletics-pipeline"
+version = "0.1.0"
+description = "Pipeline ETL para procesamiento de datos de atletismo"
+authors = [
+    {name = "Tu Nombre", email = "tu.email@example.com"}
+]
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+
+dependencies = [
+    "pandas>=2.1.0",
+    "pydantic>=2.4.0",
+    "pyyaml>=6.0.1",
+    "jsonschema>=4.19.0",
+    "openpyxl>=3.1.2",
+    "sqlalchemy>=2.0.0",
+    "psycopg2-binary>=2.9.9",
+    "requests>=2.31.0",
+    "python-dotenv>=1.0.0",
+    "loguru>=0.7.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4.0",
+    "pytest-cov>=4.1.0",
+    "black>=23.9.0",
+    "flake8>=6.1.0",
+    "mypy>=1.5.0",
+    "isort>=5.12.0",
+    "ipython>=8.15.0",
+    "jupyter>=1.0.0",
+    "notebook>=7.0.0",
+    "prefect>=3.0.0",
+    "aiosqlite>=0.18.0",
+    "asyncpg>=0.27.0",
+]
+
+[project.scripts]
+athletics-pipeline = "main:main"
+
+[tool.black]
+line-length = 100
+target-version = ['py39']
+include = '\.pyi?$'
+
+[tool.isort]
+profile = "black"
+line_length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = "test_*.py"
+python_classes = "Test*"
+python_functions = "test_*"
+addopts = "-v --cov=src --cov-report=term-missing"
+
+[tool.mypy]
+python_version = "3.9"
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = false
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src"]
