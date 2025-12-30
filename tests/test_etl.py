@@ -1,86 +1,112 @@
 """
-Unit tests for ETL modules.
+Unit tests for ETL modules (PySpark version).
 """
-import os
 import sys
-from pathlib import Path
-
 import pytest
-import pandas as pd
+from pathlib import Path
 
 # Add parent directory to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.etl.transform import DataTransformer
-from src.utils.schema import validate_dataframe_schema
+from src.etl.validate import DataValidator
+from src.etl.ingest import DataIngestor
+from src.utils.config import config
 
 
 class TestDataTransformer:
-    """Tests for DataTransformer class."""
+    """Tests for DataTransformer class with PySpark."""
     
     def test_transform_athletes(self):
-        """Test athlete transformation."""
+        """Test athlete transformation with Spark."""
+        spark = config.get_spark()
+        
         # Sample data
-        data = {
-            'id': ['A001', 'A002'],
-            'name': ['  juan  ', 'MARIA'],
-            'surname': ['garcia', 'LOPEZ'],
-            'category': ['sub16', 'senior'],
-            'gender': ['m', 'f']
-        }
-        df = pd.DataFrame(data)
+        data = [
+            ('A001', '  juan  ', 'garcia', 'm', 'Jumper'),
+            ('A002', 'MARIA', 'LOPEZ', 'f', 'Sprinter')
+        ]
+        df = spark.createDataFrame(data, ['id', 'name', 'lastname', 'gender_short', 'profile'])
         
         transformer = DataTransformer()
         result = transformer.transform_athletes(df)
         
         # Check standardization
-        assert result['name'].iloc[0] == 'Juan'
-        assert result['surname'].iloc[0] == 'Garcia'
-        assert result['category'].iloc[0] == 'SUB16'
-        assert result['gender'].iloc[0] == 'M'
+        first_row = result.filter(result.id == 'A001').first()
+        assert first_row['name'] == 'Juan'
+        assert first_row['lastname'] == 'Garcia'
+        assert first_row['gender_short'] == 'M'
         assert 'full_name' in result.columns
-    
-    def test_parse_time_mark(self):
-        """Test time mark parsing."""
+        assert first_row['full_name'] == 'Juan Garcia'
+        
+    def test_transform_adds_metadata(self):
+        """Test that transformation adds Gold layer metadata."""
+        spark = config.get_spark()
+        
+        data = [('A001', 'test', 'user', 'm', 'Runner')]
+        df = spark.createDataFrame(data, ['id', 'name', 'lastname', 'gender_short', 'profile'])
+        
         transformer = DataTransformer()
+        result = transformer.transform_athletes(df)
         
-        # Test simple seconds
-        assert transformer._parse_mark('10.5', 'time') == 10.5
-        
-        # Test minutes:seconds
-        assert transformer._parse_mark('1:30.5', 'time') == 90.5
-        
-        # Test hours:minutes:seconds
-        assert transformer._parse_mark('1:05:30', 'time') == 3930.0
-    
-    def test_parse_distance_mark(self):
-        """Test distance mark parsing."""
-        transformer = DataTransformer()
-        
-        assert transformer._parse_mark('5.50m', 'distance') == 5.50
-        assert transformer._parse_mark('45.32', 'distance') == 45.32
+        assert '_layer' in result.columns
+        assert '_transformed_at' in result.columns
+        assert result.first()['_layer'] == 'gold'
 
 
-class TestSchemaValidation:
-    """Tests for schema validation."""
+class TestDataValidator:
+    """Tests for DataValidator class with PySpark."""
     
-    def test_validate_dataframe_schema(self):
-        """Test DataFrame schema validation."""
-        df = pd.DataFrame({
-            'id': [1, 2],
-            'name': ['Test', 'Test2'],
-            'value': [10, 20]
-        })
+    def test_validate_athletes_removes_duplicates(self):
+        """Test that validation removes duplicate athlete IDs."""
+        spark = config.get_spark()
         
-        # Should pass
-        is_valid, missing = validate_dataframe_schema(df, ['id', 'name'])
-        assert is_valid
-        assert len(missing) == 0
+        # Data with duplicates
+        data = [
+            ('A001', 'john', 'doe', 'm'),
+            ('A001', 'john', 'doe', 'm'),  # duplicate
+            ('A002', 'jane', 'smith', 'f')
+        ]
+        df = spark.createDataFrame(data, ['id', 'name', 'lastname', 'gender_short'])
         
-        # Should fail
-        is_valid, missing = validate_dataframe_schema(df, ['id', 'missing_col'])
-        assert not is_valid
-        assert 'missing_col' in missing
+        validator = DataValidator()
+        result, report = validator.validate_athletes(df)
+        
+        assert result.count() == 2  # duplicates removed
+        assert report['total_records'] == 3
+        assert report['valid_records'] == 2
+        
+    def test_validate_adds_metadata(self):
+        """Test that validation adds Silver layer metadata."""
+        spark = config.get_spark()
+        
+        data = [('A001', 'test', 'user', 'f')]
+        df = spark.createDataFrame(data, ['id', 'name', 'lastname', 'gender_short'])
+        
+        validator = DataValidator()
+        result, report = validator.validate_athletes(df)
+        
+        assert '_layer' in result.columns
+        assert '_validated_at' in result.columns
+        assert result.first()['_layer'] == 'silver'
+
+
+class TestDataIngestor:
+    """Tests for DataIngestor with PySpark."""
+    
+    def test_ingest_csv_returns_spark_dataframe(self):
+        """Test that CSV ingestion returns a Spark DataFrame."""
+        sample = Path(__file__).parent.parent / "data" / "sample" / "athletes_sample.csv"
+        
+        ingestor = DataIngestor()
+        # Use ingest_with_connector with write_to_bronze=False to avoid Hadoop native issues on Windows
+        result = ingestor.ingest_with_connector(str(sample), 'athletes', 'csv', write_to_bronze=False)
+        
+        # Verify it's a Spark DataFrame
+        from pyspark.sql import DataFrame
+        assert isinstance(result, DataFrame)
+        assert result.count() > 0
+        assert '_layer' in result.columns
 
 
 if __name__ == "__main__":
