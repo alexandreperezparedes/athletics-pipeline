@@ -4,12 +4,12 @@ Data ingestion module.
 import os
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional
-
-import pandas as pd
+from pyspark.sql import DataFrame
+from pyspark.sql.functions import lit
 from loguru import logger
-
-from ..utils.io import load_config, load_csv, load_excel, ensure_dir, save_csv
+from ..utils.io import load_config, ensure_dir
+from ..connectors import get_connector
+from ..utils.config import config
 
 
 class DataIngestor:
@@ -25,8 +25,9 @@ class DataIngestor:
         self.config = load_config(config_path)
         self.bronze_path = self.config['paths']['bronze']
         ensure_dir(self.bronze_path)
+        self.spark = config.get_spark()
         
-    def ingest_csv(self, file_path: str, entity_type: str) -> pd.DataFrame:
+    def ingest_csv(self, file_path: str, entity_type: str) -> DataFrame:
         """
         Ingest data from CSV file to Bronze layer.
         
@@ -35,34 +36,13 @@ class DataIngestor:
             entity_type: Type of data (athletes, events, performances)
             
         Returns:
-            DataFrame with ingested data
+            Spark DataFrame with ingested data
         """
-        logger.info(f"Ingesting CSV to Bronze: {file_path} as {entity_type}")
-        
-        try:
-            df = load_csv(file_path)
-            
-            # Add metadata
-            df['_source_file'] = os.path.basename(file_path)
-            df['_ingest_timestamp'] = datetime.now().isoformat()
-            df['_layer'] = 'bronze'
-            
-            # Save to Bronze layer
-            bronze_file = os.path.join(
-                self.bronze_path, 
-                f"{entity_type}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
-            )
-            save_csv(df, bronze_file)
-            
-            logger.info(f"Ingested {len(df)} records to Bronze layer")
-            return df
-            
-        except Exception as e:
-            logger.error(f"Error ingesting CSV: {e}")
-            raise
+        # Delegate to connector-based ingestion for consistency.
+        return self.ingest_with_connector(file_path, entity_type, connector_name="csv")
     
     def ingest_excel(self, file_path: str, entity_type: str, 
-                    sheet_name: str = 0) -> pd.DataFrame:
+                    sheet_name: str = 0) -> DataFrame:
         """
         Ingest data from Excel file to Bronze layer.
         
@@ -72,35 +52,13 @@ class DataIngestor:
             sheet_name: Sheet name or index
             
         Returns:
-            DataFrame with ingested data
+            Spark DataFrame with ingested data
         """
-        logger.info(f"Ingesting Excel to Bronze: {file_path} sheet '{sheet_name}' as {entity_type}")
-        
-        try:
-            df = load_excel(file_path, sheet_name=sheet_name)
-            
-            # Add metadata
-            df['_source_file'] = os.path.basename(file_path)
-            df['_sheet_name'] = str(sheet_name)
-            df['_ingest_timestamp'] = datetime.now().isoformat()
-            df['_layer'] = 'bronze'
-            
-            # Save to Bronze layer
-            bronze_file = os.path.join(
-                self.bronze_path,
-                f"{entity_type}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
-            )
-            save_csv(df, bronze_file)
-            
-            logger.info(f"Ingested {len(df)} records to Bronze layer")
-            return df
-            
-        except Exception as e:
-            logger.error(f"Error ingesting Excel: {e}")
-            raise
+        # Delegate to connector-based ingestion for consistency.
+        return self.ingest_with_connector(file_path, entity_type, connector_name="excel", sheet_name=sheet_name)
     
     def ingest_directory(self, directory: str, entity_type: str, 
-                        file_pattern: str = "*.csv") -> pd.DataFrame:
+                        file_pattern: str = "*.csv") -> DataFrame:
         """
         Ingest all matching files from directory.
         
@@ -110,7 +68,7 @@ class DataIngestor:
             file_pattern: Glob pattern for files
             
         Returns:
-            Combined DataFrame
+            Combined Spark DataFrame
         """
         logger.info(f"Ingesting directory: {directory} pattern '{file_pattern}'")
         
@@ -119,7 +77,7 @@ class DataIngestor:
         
         if not files:
             logger.warning(f"No files found matching {file_pattern} in {directory}")
-            return pd.DataFrame()
+            return self.spark.createDataFrame([], schema=None)
         
         dfs = []
         for file in files:
@@ -137,14 +95,53 @@ class DataIngestor:
                 continue
         
         if dfs:
-            combined_df = pd.concat(dfs, ignore_index=True)
-            logger.info(f"Combined {len(dfs)} files, {len(combined_df)} total records")
+            from functools import reduce
+            combined_df = reduce(lambda df1, df2: df1.unionByName(df2, allowMissingColumns=True), dfs)
+            logger.info(f"Combined {len(dfs)} files, {combined_df.count()} total records")
             return combined_df
         else:
-            return pd.DataFrame()
+            return self.spark.createDataFrame([], schema=None)
+
+    def ingest_with_connector(self, source: str, entity_type: str, connector_name: str = "csv",
+                              write_to_bronze: bool = True, **kwargs) -> DataFrame:
+        """
+        Ingest using a named connector (CSV, API, DB, ...).
+
+        This returns the Spark DataFrame produced by the connector. By default it will
+        also persist the result to the Bronze path (keeps backward compatibility).
+
+        Args:
+            source: source path or identifier understood by the connector
+            entity_type: entity name used to build bronze filename
+            connector_name: connector key (default: 'csv')
+            write_to_bronze: if True, save DataFrame to Bronze path
+            **kwargs: passed to connector.read()
+
+        Returns:
+            Spark DataFrame loaded by the connector
+        """
+        logger.info(f"Ingesting via connector '{connector_name}': {source}")
+        connector = get_connector(connector_name)
+        df = connector.run(source, **kwargs)
+
+        # Add medallion metadata if not present
+        if '_layer' not in df.columns:
+            df = df.withColumn('_layer', lit('bronze'))
+        if '_ingest_timestamp' not in df.columns:
+            df = df.withColumn('_ingest_timestamp', lit(datetime.now().isoformat()))
+
+        if write_to_bronze:
+            bronze_file = os.path.join(
+                self.bronze_path,
+                f"{entity_type}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+            )
+            df.coalesce(1).write.mode('overwrite').option('header', 'true').csv(bronze_file)
+            logger.info(f"Persisted ingestion to Bronze: {bronze_file}")
+
+        return df
 
 
-def ingest_data(source: str, entity_type: str, **kwargs) -> pd.DataFrame:
+def ingest_data(source: str, entity_type: str, **kwargs) -> DataFrame:
     """
     Main function to ingest data to Bronze layer.
     
@@ -154,7 +151,7 @@ def ingest_data(source: str, entity_type: str, **kwargs) -> pd.DataFrame:
         **kwargs: Additional arguments
         
     Returns:
-        DataFrame with ingested data in Bronze layer
+        Spark DataFrame with ingested data in Bronze layer
     """
     ingestor = DataIngestor()
     
@@ -167,6 +164,17 @@ def ingest_data(source: str, entity_type: str, **kwargs) -> pd.DataFrame:
         return ingestor.ingest_excel(source, entity_type, sheet_name)
     else:
         raise ValueError(f"Unsupported source: {source}")
+
+
+def ingest_via_connector(source: str, entity_type: str, connector: str = "csv", write: bool = True, **kwargs) -> DataFrame:
+    """Utility function to ingest using a connector (module-level helper).
+
+    Example:
+        from src.etl.ingest import ingest_via_connector
+        df = ingest_via_connector('data/sample/athletes_sample.csv', 'athletes', connector='csv')
+    """
+    ingestor = DataIngestor()
+    return ingestor.ingest_with_connector(source, entity_type, connector_name=connector, write_to_bronze=write, **kwargs)
 
 
 if __name__ == "__main__":

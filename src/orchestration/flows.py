@@ -11,7 +11,6 @@ but will always work as a plain Python runner so you can start quickly.
 from __future__ import annotations
 
 import argparse
-import sys
 from typing import Any, Dict, Optional
 
 try:

@@ -3,7 +3,6 @@ I/O utilities for reading and writing data files.
 """
 import json
 import datetime
-from typing import Callable
 try:
     import numpy as np
 except Exception:
