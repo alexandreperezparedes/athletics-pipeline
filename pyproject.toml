@@ -22,6 +22,7 @@ dependencies = [
     "requests>=2.31.0",
     "python-dotenv>=1.0.0",
     "loguru>=0.7.0",
+    "delta-spark>=3.2.0,<3.3.0",
 ]
 
 [project.optional-dependencies]
@@ -68,6 +69,12 @@ disallow_untyped_defs = false
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.4.2",
+    "pytest-cov>=7.0.0",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src"]
