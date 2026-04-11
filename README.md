@@ -60,8 +60,9 @@ Source Data (CSV/Excel)
 
 ## Requirements
 
-- Python 3.9+
+- Python 3.11+
 - `uv` (fast package/task runner)
+- PySpark 3.5.x (note: PySpark 4.x has Windows compatibility issues)
 - See `pyproject.toml` for a full list of dependencies
 
 ## Installation
@@ -80,13 +81,12 @@ winget install --id=astral-sh.uv -e
 
 ### 2. Set up the project
 ```powershell
-# Create a virtual environment
+# Create a virtual environment and install dependencies in one step
+uv sync
+
+# Or manually:
 uv venv
-
-# Activate the environment (Windows)
 .venv\Scripts\activate
-
-# Install dependencies
 uv pip install -e ".[dev]"
 ```
 
@@ -114,12 +114,19 @@ from src.etl.ingest import ingest_data
 from src.etl.validate import validate_data
 from src.etl.transform import transform_data
 from src.etl.export import export_data
+from src.spark.session import get_spark
 
-# Step-by-step pipeline
+# Initialize Spark session
+spark = get_spark()
+
+# Step-by-step pipeline (returns PySpark DataFrames)
 df = ingest_data('data/raw/athletes.csv', 'athletes')
 df_clean, report = validate_data(df, 'athletes')
 df_transformed = transform_data(df_clean, 'athletes')
 exported = export_data(df_transformed, 'athletes_final')
+
+# View results
+df_transformed.show(5)
 ```
 
 ### Configuration
@@ -129,25 +136,57 @@ Edit `configs/config.yaml` to adjust pipeline parameters.
 
 ### Run tests
 ```powershell
-pytest
-pytest --cov=src --cov-report=html
+# Run tests with uv (ensures correct environment)
+uv run pytest
+
+# Or activate venv first
+.venv\Scripts\activate
+pytest -v
+
+# With coverage (if pytest-cov installed)
+uv run pytest --cov=src --cov-report=html
 ```
+
+### Connector tests
+
+ - **What they cover**: the repository includes focused unit tests for the ingestion connectors (`CSVConnector`, `ExcelConnector`) and the `ingest_with_connector` helper. These tests validate that connectors return a **PySpark DataFrame**, attach lightweight ingest metadata (`_source_file`, `_ingest_timestamp`, `_sheet_name`), and that the ingestion helper can run without persisting to Bronze (use `write_to_bronze=False`).
+
+ - **Run only connector tests**:
+```powershell
+uv run pytest tests/test_connectors.py -v
+```
+
+ - **Dependencies**: tests use `pyspark` (3.5.x) and `openpyxl` for Excel-related tests. Ensure your environment has these installed. Run `uv sync` or `uv pip install -e ".[dev]"` to install all dependencies.
+
+ - **Notes**: connector tests avoid writing files to `data/bronze/` by passing `write_to_bronze=False`. On Windows, PySpark may show Hadoop native library warnings - these can be safely ignored for local development.
 
 ### Code formatting
 ```powershell
+# With environment activated
 black src/ tests/
 isort src/ tests/
 flake8 src/ tests/
+
+# Or use uv run
+uv run black src/ tests/
+uv run isort src/ tests/
+uv run flake8 src/ tests/
 ```
 
 ### Adding dependencies
 ```powershell
-# Production
+# Add to pyproject.toml dependencies and install
+uv add <package-name>
+
+# Or install manually and sync
 uv pip install <package-name>
 uv pip freeze > requirements.txt
 
-# Development example
-uv pip install pytest-mock
+# Development dependencies
+uv add --dev pytest-mock
+
+# Sync environment with pyproject.toml
+uv sync
 ```
 
 ### Contributing

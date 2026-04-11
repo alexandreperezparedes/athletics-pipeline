@@ -61,26 +61,29 @@ def run_pipeline(source: str, entity_type: str, config_path: str = "configs/conf
         # Step 1: Ingest to Bronze (raw data)
         logger.info("BRONZE LAYER: Data Ingestion")
         df_bronze = ingest_data(source, entity_type)
-        logger.info(f"✓ Bronze: {len(df_bronze)} records ingested")
+        count_bronze = df_bronze.count()
+        logger.info(f"✓ Bronze: {count_bronze} records ingested")
         
-        if df_bronze.empty:
+        if count_bronze == 0:
             logger.warning("No data to process. Exiting.")
             return
         
         # Step 2: Validate and promote to Silver (clean data)
         logger.info("SILVER LAYER: Data Validation & Cleaning")
         df_silver, validation_report = validate_data(df_bronze, entity_type)
-        logger.info(f"✓ Silver: {len(df_silver)} valid records")
+        count_silver = df_silver.count()
+        logger.info(f"✓ Silver: {count_silver} valid records")
         logger.info(f"  Validation report: {validation_report}")
         
-        if df_silver.empty:
+        if count_silver == 0:
             logger.error("No valid records after validation. Exiting.")
             return
         
         # Step 3: Transform and promote to Gold (business-ready)
         logger.info("GOLD LAYER: Data Transformation & Enrichment")
         df_gold = transform_data(df_silver, entity_type)
-        logger.info(f"✓ Gold: {len(df_gold)} transformed records")
+        count_gold = df_gold.count()
+        logger.info(f"✓ Gold: {count_gold} transformed records")
         
         # Step 4: Export from Gold (final outputs)
         logger.info("EXPORT: Generating outputs from Gold layer")
@@ -95,9 +98,9 @@ def run_pipeline(source: str, entity_type: str, config_path: str = "configs/conf
         logger.info("MEDALLION PIPELINE SUMMARY")
         logger.info(f"  Entity Type: {entity_type}")
         logger.info(f"  Source: {source}")
-        logger.info(f"  Bronze (raw): {len(df_bronze)} records")
-        logger.info(f"  Silver (validated): {len(df_silver)} records")
-        logger.info(f"  Gold (transformed): {len(df_gold)} records")
+        logger.info(f"  Bronze (raw): {count_bronze} records")
+        logger.info(f"  Silver (validated): {count_silver} records")
+        logger.info(f"  Gold (transformed): {count_gold} records")
         logger.info(f"  Output files: {list(exported.values())}")
         logger.info("=" * 80)
         

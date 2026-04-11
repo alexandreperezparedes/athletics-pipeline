@@ -5,6 +5,7 @@ This directory contains a minimal example to run the ETL pipeline from code and,
 Quick run (without Prefect):
 
 ```powershell
+# Run with uv (ensures correct environment with PySpark)
 uv run python -m src.orchestration.flows run --entity athletes
 ```
 

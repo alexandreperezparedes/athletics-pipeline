@@ -9,8 +9,9 @@ This project follows the standard Medallion architecture used in industry:
 - **🥇 Gold**: Transformed data ready for analysis
 
 ## Prerequisites
-- Python 3.9 or higher
-- `uv` (fast package/task runner)
+- Python 3.11 or higher (required for PySpark compatibility)
+- `uv` (fast Python package manager)
+- Note: PySpark 4.x has Windows compatibility issues, we use 3.5.x
 
 ## Install `uv`
 
@@ -36,21 +37,24 @@ uv --version
 
 ## Project setup
 
-### 1. Create a virtual environment
+### 1. One-step setup (recommended)
 ```powershell
-# Create venv with uv
-uv venv
+# Create venv and install all dependencies automatically
+uv sync
 
 # Activate the environment
 .venv\Scripts\activate
 ```
 
-### 2. Install dependencies
+### 2. Manual setup (alternative)
 ```powershell
-# Install production dependencies
-uv pip install -e .
+# Create venv
+uv venv
 
-# Also install development dependencies
+# Activate
+.venv\Scripts\activate
+
+# Install dependencies
 uv pip install -e ".[dev]"
 ```
 
@@ -63,30 +67,37 @@ Copy-Item .env.example .env
 notepad .env
 ```
 
-### 4. Verify setup
+### 3. Verify setup
 ```powershell
-# Run tests
-pytest
+# Run tests (ensures correct environment)
+uv run pytest -v
 
 # See installed packages
 uv pip list
+
+# Verify PySpark installation
+uv run python -c "from pyspark.sql import SparkSession; print('PySpark OK')"
 ```
 
-## 2. Try the pipeline with sample data
+## 4. Try the pipeline with sample data
 
 ### Process athletes
 ```powershell
+# With environment activated
 python main.py data/sample/athletes_sample.csv athletes
+
+# Or use uv run
+uv run python main.py data/sample/athletes_sample.csv athletes
 ```
 
 ### Process events
 ```powershell
-python main.py data/sample/events_sample.csv events
+uv run python main.py data/sample/events_sample.csv events
 ```
 
 ### Process performances
 ```powershell
-python main.py data/sample/performances_sample.csv performances
+uv run python main.py data/sample/performances_sample.csv performances
 ```
 
 ## Verify results
@@ -116,10 +127,15 @@ ls data/gold/
 ### Bronze: ingest only
 ```python
 from src.etl.ingest import ingest_data
+from src.spark.session import get_spark
 
-# Ingest to Bronze (raw)
+# Initialize Spark (required)
+spark = get_spark()
+
+# Ingest to Bronze (returns PySpark DataFrame)
 df_bronze = ingest_data('data/sample/athletes_sample.csv', 'athletes')
-print(df_bronze.head())
+df_bronze.show(5)  # Display first 5 rows
+print(f"Records: {df_bronze.count()}")
 ```
 
 ### Silver: validation (Bronze → Silver)
@@ -129,6 +145,7 @@ from src.etl.validate import validate_data
 # Validate and promote to Silver
 df_silver, report = validate_data(df_bronze, 'athletes')
 print(report)
+df_silver.show(5)
 ```
 
 ### Gold: transformation (Silver → Gold)
@@ -137,39 +154,58 @@ from src.etl.transform import transform_data
 
 # Transform and promote to Gold
 df_gold = transform_data(df_silver, 'athletes')
-print(df_gold.head())
+df_gold.show(5)
+df_gold.printSchema()  # View schema
 ```
 
 ### Export: exporting from Gold
 ```python
 from src.etl.export import export_data
 
-# Export from Gold
-exported = export_data(df_gold, 'athletes_final', formats=['csv', 'excel'])
-print(exported)
+# Export from Gold (CSV and JSON)
+exported = export_data(df_gold, 'athletes_final', formats=['csv', 'json'])
+print(exported)  # Shows exported file paths
 ```
 
 ## Run tests
 
 ```powershell
-# All tests
-pytest
+# All tests (recommended - uses correct environment)
+uv run pytest -v
 
-# With coverage report
-pytest --cov=src --cov-report=html
+# Specific test file
+uv run pytest tests/test_etl.py -v
 
-# Specific test
-pytest tests/test_etl.py -v
+# Connector tests only
+uv run pytest tests/test_connectors.py -v
+
+# With coverage (if pytest-cov installed)
+uv run pytest --cov=src --cov-report=html
+```
+
+### Note about Windows and PySpark
+You may see Hadoop native library warnings on Windows - these are harmless for local development:
+```
+WARN NativeCodeLoader: Unable to load native-hadoop library
 ```
 
 ## 6. Analysis with Jupyter
 
 ```powershell
+# Install Jupyter if not already installed
+uv pip install jupyter
+
 # Open the example notebook
 jupyter notebook notebooks/analysis_example.ipynb
 
 # Or use JupyterLab
 jupyter lab
+```
+
+**Note**: In notebooks, always initialize Spark first:
+```python
+from src.spark.session import get_spark
+spark = get_spark()
 ```
 
 ## Useful `uv` commands
@@ -274,10 +310,34 @@ The pipeline will automatically process your data through the Medallion layers:
 
 ## Troubleshooting
 
+### ModuleNotFoundError: No module named 'pyspark'
+Solution:
+```powershell
+# Reinstall dependencies
+uv sync
+
+# Or manually
+uv pip install pyspark==3.5.7
+```
+
 ### Import errors
 If you see import errors, make sure:
 1. The venv is activated: `.venv\Scripts\activate`
-2. Dependencies are installed: `uv pip install -e ".[dev]"`
+2. Dependencies are installed: `uv sync` or `uv pip install -e ".[dev]"`
+3. Running tests with: `uv run pytest` (not just `pytest`)
+
+### Hadoop native library warnings (Windows)
+Warnings like `WARN NativeCodeLoader: Unable to load native-hadoop library` are **harmless** on Windows for local development. Ignore them.
+
+### PySpark 4.x compatibility
+If you accidentally install PySpark 4.x on Windows, you'll see:
+```
+AttributeError: module 'socketserver' has no attribute 'UnixStreamServer'
+```
+Solution: downgrade to 3.5.x:
+```powershell
+uv pip install "pyspark>=3.5.0,<4.0.0"
+```
 
 ### `uv` not found
 Ensure `uv` is in your PATH. Restart PowerShell after installation.
@@ -285,10 +345,11 @@ Ensure `uv` is in your PATH. Restart PowerShell after installation.
 ### Data validation errors
 Check logs in `logs/` for details about failing records and validation issues.
 
-### psycopg2 issues
-If you have trouble installing `psycopg2-binary`, ensure you have Visual C++ Build Tools installed.
+### Tests hang or timeout
+Increase Spark timeout or reduce test data size. Check for unclosed Spark sessions.
 
 ## Additional resources
 - [uv documentation](https://github.com/astral-sh/uv)
-- [Pandas documentation](https://pandas.pydata.org/)
-- [Pydantic documentation](https://docs.pydantic.dev/)
+- [PySpark documentation](https://spark.apache.org/docs/latest/api/python/)
+- [PySpark SQL functions](https://spark.apache.org/docs/latest/api/python/reference/pyspark.sql/functions.html)
+- [Medallion Architecture](https://www.databricks.com/glossary/medallion-architecture)
