@@ -1,38 +1,35 @@
 """
-Minimal orchestration example that ties together the ETL modules.
+CLI entry point for the athletics pipeline orchestration.
 
-This file supports two modes:
-- Direct run (no Prefect required): `python -m src.orchestration.flows run --entity athletes`
-- Prefect run (if `prefect` is installed): `python -m src.orchestration.flows prefect --entity athletes`
+Flow catalog
+------------
+    athletics_etl   src/orchestration/athletics_etl.py
+    adr_etl      src/orchestration/adr_etl.py
 
-The script attempts to use Prefect's `flow`/`task` decorators when available,
-but will always work as a plain Python runner so you can start quickly.
+Usage
+-----
+    uv run python -m src.orchestration.flows run     --entity athletes
+    uv run python -m src.orchestration.flows prefect --entity athletes
+    uv run python -m src.orchestration.flows adr
+    uv run python -m src.orchestration.flows adr --collections entrenamientos progresos
 """
 from __future__ import annotations
 
 import argparse
-from typing import Any, Dict, Optional
+from typing import Dict, Any, Optional
 
 try:
-    import prefect  # type: ignore
-    from prefect import flow, task  # type: ignore
-    PREFECT_AVAILABLE = True
-    PREFECT_VERSION = getattr(prefect, "__version__", "unknown")
-except Exception:
-    PREFECT_AVAILABLE = False
-    PREFECT_VERSION = None
-
-
-# Import ETL functions (try package and module import variants to be robust when
-# executed as script or as module)
-try:
-    # When executed as module: `python -m src.orchestration.flows`
+    from .builder import PREFECT_AVAILABLE, PREFECT_VERSION
+    from .athletics_etl import etl_flow
+    from .adr_etl import adr_etl_flow
     from ..etl.ingest import ingest_data
     from ..etl.validate import validate_data
     from ..etl.transform import transform_data
     from ..etl.export import export_data
 except Exception:
-    # Fallback when executed directly as a script file
+    from src.orchestration.builder import PREFECT_AVAILABLE, PREFECT_VERSION  # type: ignore
+    from src.orchestration.athletics_etl import etl_flow  # type: ignore
+    from src.orchestration.adr_etl import adr_etl_flow  # type: ignore
     from src.etl.ingest import ingest_data  # type: ignore
     from src.etl.validate import validate_data  # type: ignore
     from src.etl.transform import transform_data  # type: ignore
@@ -42,23 +39,18 @@ except Exception:
 def _run_pipeline(entity: str, source: Optional[str] = None, export_name: Optional[str] = None) -> Dict[str, Any]:
     """Run the ETL pipeline sequentially (ingest -> validate -> transform -> export).
 
-    Returns a dict with metadata and exported file paths.
+    Plain Python runner used by the ``run`` CLI subcommand. Writes the Bronze
+    layer via ``ingest_data`` — use ``etl_flow`` for the Bronze-free path.
     """
     print(f"Running pipeline for entity={entity} source={source}")
 
-    # 1) Ingest: if source is None, assume data/sample files exist
     if source is None:
         source = f"data/sample/{entity}_sample.csv"
 
     df_bronze = ingest_data(source, entity)
-
-    # 2) Validate (promote to Silver)
     df_silver, validation_report = validate_data(df_bronze, entity)
-
-    # 3) Transform (promote to Gold)
     df_gold = transform_data(df_silver, entity)
 
-    # 4) Export
     if export_name is None:
         export_name = f"{entity}_final"
 
@@ -72,36 +64,6 @@ def _run_pipeline(entity: str, source: Optional[str] = None, export_name: Option
     }
 
 
-if PREFECT_AVAILABLE:
-    @task(name="ingest")
-    def t_ingest(source: str, entity: str):
-        return ingest_data(source, entity)
-
-    @task(name="validate")
-    def t_validate(df, entity: str):
-        return validate_data(df, entity)
-
-    @task(name="transform")
-    def t_transform(df, entity: str):
-        return transform_data(df, entity)
-
-    @task(name="export")
-    def t_export(df, name: str):
-        return export_data(df, name)
-
-    @flow(name="athletics_etl")
-    def etl_flow(entity: str, source: Optional[str] = None, export_name: Optional[str] = None):
-        """Prefect flow that orchestrates the ETL steps."""
-        if source is None:
-            source = f"data/sample/{entity}_sample.csv"
-
-        df_bronze = t_ingest(source, entity)
-        df_silver, report = t_validate(df_bronze, entity)
-        df_gold = t_transform(df_silver, entity)
-        exported = t_export(df_gold, export_name or f"{entity}_final")
-        return {"validation": report, "exported": exported}
-
-
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="flows")
     sub = parser.add_subparsers(dest="cmd", required=False)
@@ -111,23 +73,47 @@ def main(argv: Optional[list[str]] = None) -> int:
     run_parser.add_argument("--source", default=None)
     run_parser.add_argument("--export-name", default=None)
 
-    pref_parser = sub.add_parser("prefect", help="Run pipeline via Prefect (if installed)")
+    pref_parser = sub.add_parser("prefect", help="Run athletics_etl flow via Prefect (if installed)")
     pref_parser.add_argument("--entity", default="athletes")
     pref_parser.add_argument("--source", default=None)
     pref_parser.add_argument("--export-name", default=None)
 
+    adr_parser = sub.add_parser("adr", help="Extract raw ADR (Firebase) data to Bronze layer")
+    adr_parser.add_argument("--collections", nargs="+", default=None,
+                            help="Firestore collections to fetch (default: entrenamientos progresos perfiles)")
+    adr_parser.add_argument("--user", default=None, help="ADR user (overrides adr_user env var)")
+    adr_parser.add_argument("--password", default=None, help="ADR password (overrides adr_password env var)")
+
     args = parser.parse_args(argv)
+
+    if args.cmd == "adr":
+        if not PREFECT_AVAILABLE:
+            print("Prefect is not installed in this environment. Install it with: uv pip install prefect")
+            return 2
+        print(f"Prefect detected (version={PREFECT_VERSION}). Running ADR bronze ingest flow...")
+        result = adr_etl_flow(
+            collections=args.collections,
+            user=args.user,
+            password=args.password,
+        )
+        print("ADR bronze ingest complete:", {col: f"{df.count()} rows" for col, df in result.items()})
+        return 0
 
     if args.cmd == "prefect":
         if not PREFECT_AVAILABLE:
             print("Prefect is not installed in this environment. Install it with: uv pip install prefect")
             return 2
         print(f"Prefect detected (version={PREFECT_VERSION}). Running flow via Prefect...")
-        # Call the Prefect flow (this will use Prefect's orchestration/runtime)
-        etl_flow(args.entity, args.source, args.export_name)
+        source = args.source or f"data/sample/{args.entity}_sample.csv"
+        export_name = args.export_name or f"{args.entity}_final"
+        etl_flow(
+            source=source,
+            entity=args.entity,
+            destination=f"data/gold/{export_name}",
+        )
         return 0
 
-    # Default: run directly
+    # Default: run directly (with Bronze-layer writes via ingest_data)
     print("Running pipeline directly (no Prefect orchestration)")
     result = _run_pipeline(args.entity, args.source, args.export_name)
     print("Pipeline result:\n", result)
