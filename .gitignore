@@ -39,13 +39,10 @@ uv.lock
 *~
 .DS_Store
 
-# Data files (keep structure, ignore content)
-data/raw/*
-data/staging/*
-data/processed/*
-data/outputs/*
+# Data files (keep sample data, ignore everything else)
+data/
 !data/sample/
-!data/*/.gitkeep
+!data/sample/**
 
 # Logs
 logs/*
@@ -67,3 +64,9 @@ htmlcov/
 
 # OS
 Thumbs.db
+
+# Other
+_reverse_engineering/
+.claude/
+# Git worktrees
+.worktrees/
