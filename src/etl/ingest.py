@@ -5,7 +5,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 from pyspark.sql import DataFrame
-from pyspark.sql.functions import lit
+import pyspark.sql.functions as sf
 from loguru import logger
 from ..utils.io import load_config, ensure_dir
 from ..connectors import get_connector
@@ -126,16 +126,16 @@ class DataIngestor:
 
         # Add medallion metadata if not present
         if '_layer' not in df.columns:
-            df = df.withColumn('_layer', lit('bronze'))
+            df = df.withColumn('_layer', sf.lit('bronze'))
         if '_ingest_timestamp' not in df.columns:
-            df = df.withColumn('_ingest_timestamp', lit(datetime.now().isoformat()))
+            df = df.withColumn('_ingest_timestamp', sf.lit(datetime.now().isoformat()))
 
         if write_to_bronze:
             bronze_file = os.path.join(
                 self.bronze_path,
-                f"{entity_type}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+                f"{entity_type}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
             )
-            df.coalesce(1).write.mode('overwrite').option('header', 'true').csv(bronze_file)
+            df.toPandas().to_csv(bronze_file, index=False)
             logger.info(f"Persisted ingestion to Bronze: {bronze_file}")
 
         return df
