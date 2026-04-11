@@ -1,6 +1,13 @@
-id,name,surname,birthdate,gender,category,license
-A001,Juan,García,2008-05-15,M,SUB16,CAT12345
-A002,María,López,2006-08-22,F,SUB18,CAT12346
-A003,Carlos,Martínez,2010-03-10,M,SUB14,CAT12347
-A004,Laura,Fernández,2005-11-30,F,SUB20,CAT12348
-A005,Pedro,Sánchez,1995-07-18,M,SENIOR,CAT12349
+id,name_viz,full_name,name,lastname,gender_short,gender,year,profile,other_full_names
+1,Usain,Usain Bolt,Usain,Bolt,M,Male,1986,Sprinter,"['bolt']"
+2,Mo,Mo Farah,Mo,Farah,M,Male,1983,Middle distance,"['mo farah']"
+3,Allyson,Allyson Felix,Allyson,Felix,F,Female,1985,Sprinter,"['allyson f']"
+4,Eliud,Eliud Kipchoge,Eliud,Kipchoge,M,Male,1984,Marathon,"['eliud k']"
+5,Yelena,Yelena Isinbayeva,Yelena,Isinbayeva,F,Female,1982,Pole vault,"['y. isina']"
+6,Carl,Carl Lewis,Carl,Lewis,M,Male,1961,Sprinter,"['c. lewis']"
+7,Haile,Haile Gebrselassie,Haile,Gebrselassie,M,Male,1973,Distance,"['haile']"
+8,Shelly,Shelly-Ann Fraser-Pryce,Shelly-Ann,Fraser-Pryce,F,Female,1986,Sprinter,"['shelly ann']"
+9,Florence,Florence Griffith-Joyner,Florence,Griffith-Joyner,F,Female,1959,Sprinter,"['flo-jo']"
+10,David,David Rudisha,David,Rudisha,M,Male,1988,Middle distance,"['rudisha']"
+11,Jakob,Jakob Ingebrigtsen,Jakob,Ingebrigtsen,M,Male,2000,Middle distance,"['jakob']"
+12,Paula,Paula Radcliffe,Paula,Radcliffe,F,Female,1973,Marathon,"['paula r']"
