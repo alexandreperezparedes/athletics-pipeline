@@ -62,9 +62,18 @@ except Exception:
 
 ALL_LAYERS = ("bronze", "silver", "gold")
 
+# Number of records per bronze JSONL file. Keeps individual files small so
+# Spark can parallelise reads across tasks and avoids single large files.
+BRONZE_BATCH_SIZE = 5000
+
 
 def _bronze_dir() -> str:
     return load_config("configs/config.yaml")["paths"]["bronze"]
+
+
+def _entity_dir(collection: str) -> str:
+    """Return the bronze directory for a collection: <bronze>/adr/<collection>/"""
+    return os.path.join(_bronze_dir(), "adr", collection)
 
 
 def _read_bronze(collection: str, date: Optional[str] = None):
@@ -74,31 +83,31 @@ def _read_bronze(collection: str, date: Optional[str] = None):
     Args:
         collection: Firestore collection name (e.g. 'entrenamientos').
         date:       Partition date as YYYYMMDD string. Defaults to the latest
-                    partition found in the bronze directory.
+                    partition found in the entity directory.
     """
-    base = _bronze_dir()
+    entity_dir = _entity_dir(collection)
 
     if date:
-        partition = os.path.join(base, f"partition={date}")
+        partition = os.path.join(entity_dir, f"partition={date}")
     else:
+        if not os.path.isdir(entity_dir):
+            raise FileNotFoundError(f"No bronze data for '{collection}' at {entity_dir}")
         partitions = sorted(
-            [d for d in os.listdir(base) if d.startswith("partition=")],
+            [d for d in os.listdir(entity_dir) if d.startswith("partition=")],
             reverse=True,
         )
         if not partitions:
-            raise FileNotFoundError(f"No bronze partitions found in {base}")
-        partition = os.path.join(base, partitions[0])
-        logger.info(f"Reading latest bronze partition: {partitions[0]}")
+            raise FileNotFoundError(f"No bronze partitions found in {entity_dir}")
+        partition = os.path.join(entity_dir, partitions[0])
+        logger.info(f"[{collection}] Reading latest bronze partition: {partitions[0]}")
 
     files = [
         os.path.join(partition, f)
         for f in os.listdir(partition)
-        if f.startswith(f"adr_{collection}") and f.endswith(".jsonl")
+        if f.endswith(".jsonl")
     ]
     if not files:
-        raise FileNotFoundError(
-            f"No bronze files for '{collection}' in {partition}"
-        )
+        raise FileNotFoundError(f"No bronze files for '{collection}' in {partition}")
 
     return config.get_spark().read.json(files)
 
@@ -108,9 +117,16 @@ def _read_bronze(collection: str, date: Optional[str] = None):
 # ---------------------------------------------------------------------------
 
 def _adr_bronze(collection: str, user: str, password: str) -> str:
-    """Fetch one Firestore collection → partitioned Bronze JSONL. Returns the written path."""
+    """Fetch one Firestore collection → partitioned Bronze JSONL files.
+
+    Records are split into batches of BRONZE_BATCH_SIZE and written as
+    separate files so Spark can parallelise reads across tasks.
+    Returns the partition directory path.
+    """
+    query = ADR_QUERIES[collection]
+    firestore_collection = query.source_collection or collection
     connector = FirebaseConnector(user=user, password=password, project="adr")
-    records = connector.run(collection)
+    records = connector.run(firestore_collection)
 
     now = datetime.now()
     records = [
@@ -123,22 +139,42 @@ def _adr_bronze(collection: str, user: str, password: str) -> str:
         for record in records
     ]
 
-    dest = os.path.join(_bronze_dir(), f"adr_{collection}_{now.strftime('%H%M%S')}.jsonl")
-    path = JSONSink().run(records, dest, partitions={"partition": now.strftime("%Y%m%d")})
-    return path
+    partition_date = now.strftime("%Y%m%d")
+    time_suffix = now.strftime("%H%M%S")
+    sink = JSONSink()
+    batches = [records[i : i + BRONZE_BATCH_SIZE] for i in range(0, max(len(records), 1), BRONZE_BATCH_SIZE)]
+    partition_dir = None
+
+    for batch_index, batch in enumerate(batches):
+        dest = os.path.join(
+            _entity_dir(collection),
+            f"{time_suffix}_part{batch_index:04d}.jsonl",
+        )
+        path = sink.run(batch, dest, partitions={"partition": partition_date})
+        if partition_dir is None:
+            partition_dir = os.path.dirname(path)
+
+    logger.info(f"[{collection}] bronze: {len(records)} records → {len(batches)} file(s) in {partition_dir}")
+    return partition_dir
 
 
 def _adr_silver(collection: str, date: Optional[str] = None) -> Any:
-    """Read bronze JSONL → apply Silver ETL → write managed Delta table."""
+    """Read bronze JSONL → apply Silver ETL → write Delta table."""
     query = ADR_QUERIES[collection]
     df = _read_bronze(collection, date)
+    if df.isEmpty():
+        logger.warning(f"[{collection}] Bronze is empty — skipping Silver.")
+        return df
     clean_df = apply_silver_etl(df, query)
     DeltaSink().run(clean_df, table=f"silver.adr_{collection}", mode="overwrite")
     return clean_df
 
 
 def _adr_gold(df, collection: str) -> Any:
-    """Apply Gold ETL from *df* → managed Delta table."""
+    """Apply Gold ETL from *df* → Delta table."""
+    if df.isEmpty():
+        logger.warning(f"[{collection}] Silver is empty — skipping Gold.")
+        return df
     query = ADR_QUERIES[collection]
     gold_df = apply_gold_etl(df, query)
     DeltaSink().run(gold_df, table=f"gold.adr_{collection}", mode="overwrite")
@@ -160,6 +196,7 @@ def _adr_pipeline(
     password: Optional[str] = None,
     layers: Optional[List[str]] = None,
     date: Optional[str] = None,
+    export: bool = False,
 ) -> Dict[str, Dict[str, Any]]:
     """
     Run the ADR pipeline for the requested layers and collections.
@@ -172,6 +209,8 @@ def _adr_pipeline(
                      Defaults to all three.
         date:        Bronze partition date (YYYYMMDD) to read when starting from
                      silver or gold without running bronze first.
+        export:      When True, write Gold DataFrames to JSON in data/gold/adr/<collection>/.
+                     Defaults to False.
     """
     _user        = user     or os.environ.get("adr_user", "")
     _password    = password or os.environ.get("adr_password", "")
@@ -193,6 +232,12 @@ def _adr_pipeline(
             source = silver_df if silver_df is not None else config.get_spark().table(f"silver.adr_{collection}")
             gold_df = _t_gold(source, collection)
 
+        if export and gold_df is not None and not gold_df.isEmpty():
+            gold_path = load_config("configs/config.yaml")["paths"]["gold"]
+            dest = os.path.join(gold_path, "adr", collection, f"{collection}_final")
+            JSONSink().run(gold_df, dest)
+            logger.info(f"[{collection}] exported Gold to JSON: {dest}")
+
         results[collection] = {
             "bronze": bronze_path,
             "silver": silver_df,
@@ -206,7 +251,7 @@ def _adr_pipeline(
 _adr_pipeline.__name__ = "adr_pipeline"
 _adr_pipeline.__qualname__ = "adr_pipeline"
 
-adr_pipeline_flow: Callable = _wrap_as_flow(_adr_pipeline, name="adr_pipeline")
+adr_etl_flow: Callable = _wrap_as_flow(_adr_pipeline, name="adr_pipeline")
 
 
 # ---------------------------------------------------------------------------
@@ -233,12 +278,17 @@ if __name__ == "__main__":
     )
     parser.add_argument("--user",     default=None, help="Firebase email (overrides env var)")
     parser.add_argument("--password", default=None, help="Firebase password (overrides env var)")
+    parser.add_argument(
+        "--export", action="store_true", default=False,
+        help="Export Gold layer to JSON files after writing Delta tables.",
+    )
     args = parser.parse_args()
 
-    adr_pipeline_flow(
+    adr_etl_flow(
         collections=args.collections,
         layers=args.layers,
         date=args.date,
         user=args.user,
         password=args.password,
+        export=args.export,
     )
