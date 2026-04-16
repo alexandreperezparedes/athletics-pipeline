@@ -11,7 +11,6 @@ from pyspark.sql import DataFrame
 import pyspark.sql.functions as sf
 from loguru import logger
 
-from ..utils.io import load_config
 from ..utils.config import config
 
 
@@ -19,8 +18,6 @@ class DataValidator:
     """Validates data and promotes from Bronze to Silver layer."""
 
     def __init__(self, config_path: str = "configs/config.yaml"):
-        self.config = load_config(config_path)
-        self.validation_rules = self.config.get('validation', {})
         self.spark = config.get_spark()
 
     def validate_athletes(self, df: DataFrame) -> Tuple[DataFrame, Dict]:

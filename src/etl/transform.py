@@ -8,7 +8,6 @@ from datetime import datetime
 from pyspark.sql import DataFrame
 import pyspark.sql.functions as sf
 from loguru import logger
-from ..utils.io import load_config
 from ..utils.config import config
 
 
@@ -16,7 +15,6 @@ class DataTransformer:
     """Transforms and enriches data for Gold layer (business-ready)."""
 
     def __init__(self, config_path: str = "configs/config.yaml"):
-        self.config = load_config(config_path)
         self.spark = config.get_spark()
 
     def transform_athletes(self, df: DataFrame) -> DataFrame:
