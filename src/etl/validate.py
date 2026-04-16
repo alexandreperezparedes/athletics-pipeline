@@ -58,9 +58,11 @@ def validate_data(df: DataFrame, entity_type: str) -> Tuple[DataFrame, Dict]:
     """
     Main validation function — promotes data from Bronze to Silver layer.
 
+    Returns a clean DataFrame and a validation report. Does NOT write to disk —
+    the caller (flow) is responsible for persisting the result.
+
     Supported entity types: athletes, events, performances.
-    ADR Firebase entities (adr_entrenamientos, adr_progresos, adr_perfiles)
-    are handled directly by the query engine in adr_etl.py.
+    ADR Firebase entities are handled by the query engine in adr_etl.py.
     """
     validator = DataValidator()
 
@@ -72,11 +74,5 @@ def validate_data(df: DataFrame, entity_type: str) -> Tuple[DataFrame, Dict]:
         report = {'total_records': df.count(), 'valid_records': df_clean.count(), 'issues': []}
     else:
         raise ValueError(f"Unknown entity type: {entity_type}")
-
-    silver_file = (
-        f"{validator.silver_path}/{entity_type}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
-    )
-    df_clean.toPandas().to_csv(silver_file, index=False)
-    logger.info(f"Silver layer data saved to {silver_file}")
 
     return df_clean, report

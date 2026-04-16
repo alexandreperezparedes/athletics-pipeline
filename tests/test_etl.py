@@ -79,16 +79,31 @@ class TestDataValidator:
     def test_validate_adds_metadata(self):
         """Test that validation adds Silver layer metadata."""
         spark = config.get_spark()
-        
+
         data = [('A001', 'test', 'user', 'f')]
         df = spark.createDataFrame(data, ['id', 'name', 'lastname', 'gender_short'])
-        
+
         validator = DataValidator()
         result, report = validator.validate_athletes(df)
-        
+
         assert '_layer' in result.columns
         assert '_validated_at' in result.columns
         assert result.first()['_layer'] == 'silver'
+
+    def test_validate_data_does_not_write_csv(self):
+        """validate_data must not write any CSV files as a side-effect."""
+        import glob
+        from src.etl.validate import validate_data
+
+        spark = config.get_spark()
+        data = [('A001', 'test', 'user', 'f')]
+        df = spark.createDataFrame(data, ['id', 'name', 'lastname', 'gender_short'])
+
+        files_before = set(glob.glob("data/silver/*.csv"))
+        validate_data(df, 'athletes')
+        files_after = set(glob.glob("data/silver/*.csv"))
+
+        assert files_before == files_after
 
 
 class TestDataIngestor:
