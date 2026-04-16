@@ -12,6 +12,7 @@ from src.etl.transform import DataTransformer
 from src.etl.validate import DataValidator
 from src.etl.ingest import DataIngestor
 from src.utils.config import config
+import pyspark.sql.functions as sf
 
 
 class TestDataTransformer:
@@ -42,16 +43,32 @@ class TestDataTransformer:
     def test_transform_adds_metadata(self):
         """Test that transformation adds Gold layer metadata."""
         spark = config.get_spark()
-        
+
         data = [('A001', 'test', 'user', 'm', 'Runner')]
         df = spark.createDataFrame(data, ['id', 'name', 'lastname', 'gender_short', 'profile'])
-        
+
         transformer = DataTransformer()
         result = transformer.transform_athletes(df)
-        
+
         assert '_layer' in result.columns
         assert '_transformed_at' in result.columns
         assert result.first()['_layer'] == 'gold'
+
+    def test_transform_data_does_not_write_csv(self):
+        """transform_data must not write any CSV files as a side-effect."""
+        import glob
+        from src.etl.transform import transform_data
+
+        spark = config.get_spark()
+        data = [('A001', 'test', 'user', 'f', 'Runner')]
+        df = spark.createDataFrame(data, ['id', 'name', 'lastname', 'gender_short', 'profile'])
+        df = df.withColumn('_layer', sf.lit('silver'))
+
+        files_before = set(glob.glob("data/gold/*.csv"))
+        transform_data(df, 'athletes')
+        files_after = set(glob.glob("data/gold/*.csv"))
+
+        assert files_before == files_after
 
 
 class TestDataValidator:
