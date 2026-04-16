@@ -150,5 +150,59 @@ class TestDataExporter:
         assert not hasattr(DataExporter, 'export_to_delta')
 
 
+class TestRunPipeline:
+    """Tests for the _run_pipeline orchestration function."""
+
+    def test_run_pipeline_writes_silver_delta_table(self):
+        """After running the pipeline, silver.<entity> Delta table must exist."""
+        from pathlib import Path
+        from src.orchestration.flows import _run_pipeline
+
+        source = str(Path(__file__).parent.parent / "data" / "sample" / "athletes_sample.csv")
+        _run_pipeline("athletes", source=source, export=False)
+
+        spark = config.get_spark()
+        assert spark.catalog.tableExists("silver.athletes")
+
+    def test_run_pipeline_writes_gold_delta_table(self):
+        """After running the pipeline, gold.<entity> Delta table must exist."""
+        from pathlib import Path
+        from src.orchestration.flows import _run_pipeline
+
+        source = str(Path(__file__).parent.parent / "data" / "sample" / "athletes_sample.csv")
+        _run_pipeline("athletes", source=source, export=False)
+
+        spark = config.get_spark()
+        assert spark.catalog.tableExists("gold.athletes")
+
+    def test_run_pipeline_does_not_export_by_default(self, monkeypatch):
+        """export=False (default) must not call export_data."""
+        from pathlib import Path
+        import src.orchestration.flows as flows_module
+        from src.orchestration.flows import _run_pipeline
+
+        export_calls = []
+        monkeypatch.setattr(flows_module, "export_data", lambda *a, **kw: export_calls.append(a) or {})
+
+        source = str(Path(__file__).parent.parent / "data" / "sample" / "athletes_sample.csv")
+        _run_pipeline("athletes", source=source, export=False)
+
+        assert export_calls == []
+
+    def test_run_pipeline_exports_when_requested(self, monkeypatch):
+        """export=True must call export_data exactly once."""
+        from pathlib import Path
+        import src.orchestration.flows as flows_module
+        from src.orchestration.flows import _run_pipeline
+
+        export_calls = []
+        monkeypatch.setattr(flows_module, "export_data", lambda *a, **kw: export_calls.append(a) or {})
+
+        source = str(Path(__file__).parent.parent / "data" / "sample" / "athletes_sample.csv")
+        _run_pipeline("athletes", source=source, export=True)
+
+        assert len(export_calls) == 1
+
+
 if __name__ == "__main__":
     pytest.main([__file__, '-v'])
