@@ -11,7 +11,7 @@ Usage
     uv run python -m src.orchestration.flows run     --entity athletes
     uv run python -m src.orchestration.flows prefect --entity athletes
     uv run python -m src.orchestration.flows adr
-    uv run python -m src.orchestration.flows adr --collections entrenamientos progresos
+    uv run python -m src.orchestration.flows adr --collections training_sessions progress
 """
 from __future__ import annotations
 
@@ -52,10 +52,11 @@ def _run_pipeline(entity: str, source: Optional[str] = None, export_name: Option
     df_bronze = ingest_data(source, entity)
 
     df_silver, validation_report = validate_data(df_bronze, entity)
-    DeltaSink().run(df_silver, table=f"silver.{entity}")
+    sink = DeltaSink()
+    sink.run(df_silver, table=f"silver.{entity}")
 
     df_gold = transform_data(df_silver, entity)
-    DeltaSink().run(df_gold, table=f"gold.{entity}")
+    sink.run(df_gold, table=f"gold.{entity}")
 
     exported = {}
     if export:
@@ -79,6 +80,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     run_parser.add_argument("--entity", default="athletes")
     run_parser.add_argument("--source", default=None)
     run_parser.add_argument("--export-name", default=None)
+    run_parser.add_argument("--export", action="store_true", default=False,
+                            help="Export Gold layer to CSV/Excel/JSON after writing Delta tables.")
 
     pref_parser = sub.add_parser("prefect", help="Run athletics_etl flow via Prefect (if installed)")
     pref_parser.add_argument("--entity", default="athletes")
@@ -132,7 +135,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     # Default: run directly (with Bronze-layer writes via ingest_data)
     print("Running pipeline directly (no Prefect orchestration)")
-    result = _run_pipeline(args.entity, args.source, args.export_name)
+    result = _run_pipeline(args.entity, args.source, args.export_name, export=args.export)
     print("Pipeline result:\n", result)
     return 0
 
