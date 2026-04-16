@@ -48,7 +48,7 @@ try:
     from ..connectors.sinks.delta import DeltaSink
     from ..connectors.sinks.json import JSONSink
     from ..utils.config import config
-    from ..utils.io import load_config, ensure_dir
+    from ..utils.io import load_config
 except Exception:
     from src.orchestration.builder import _wrap_as_task, _wrap_as_flow  # type: ignore
     from src.orchestration.query import apply_silver_etl, apply_gold_etl  # type: ignore
@@ -57,7 +57,7 @@ except Exception:
     from src.connectors.sinks.delta import DeltaSink                      # type: ignore
     from src.connectors.sinks.json import JSONSink                        # type: ignore
     from src.utils.config import config                                   # type: ignore
-    from src.utils.io import load_config, ensure_dir                      # type: ignore
+    from src.utils.io import load_config  # type: ignore
 
 
 ALL_LAYERS = ("bronze", "silver", "gold")

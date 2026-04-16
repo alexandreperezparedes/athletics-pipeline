@@ -93,6 +93,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                             help="Collections to fetch (default: training_sessions progress velocity_profiles)")
     adr_parser.add_argument("--user", default=None, help="ADR user (overrides adr_user env var)")
     adr_parser.add_argument("--password", default=None, help="ADR password (overrides adr_password env var)")
+    adr_parser.add_argument(
+        "--export", action="store_true", default=False,
+        help="Export Gold layer to JSON files after writing Delta tables.",
+    )
 
     args = parser.parse_args(argv)
 
@@ -105,6 +109,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             collections=args.collections,
             user=args.user,
             password=args.password,
+            export=args.export,
         )
         summary = {}
         for col, layers in result.items():
