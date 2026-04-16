@@ -141,5 +141,15 @@ class TestDataIngestor:
         assert '_layer' in result.columns
 
 
+class TestDataExporter:
+    """Tests for DataExporter class."""
+
+    def test_export_to_delta_does_not_exist(self):
+        """Delta is no longer an export format — it is the pipeline's native storage."""
+        from src.etl.export import DataExporter
+        exporter = DataExporter()
+        assert not hasattr(exporter, 'export_to_delta')
+
+
 if __name__ == "__main__":
     pytest.main([__file__, '-v'])
