@@ -3,8 +3,8 @@ CLI entry point for the athletics pipeline orchestration.
 
 Flow catalog
 ------------
-    athletics_etl   src/orchestration/athletics_etl.py
-    adr_etl      src/orchestration/adr_etl.py
+    athletics_etl   src/orchestration/flows/athletics_etl.py
+    adr_etl         src/orchestration/flows/adr/etl.py
 
 Usage
 -----
@@ -19,23 +19,23 @@ import argparse
 from typing import Dict, Any, Optional
 
 try:
-    from .builder import PREFECT_AVAILABLE, PREFECT_VERSION
-    from .athletics_etl import etl_flow
-    from .adr_etl import adr_etl_flow
+    from .core.builder import PREFECT_AVAILABLE, PREFECT_VERSION
+    from .flows.athletics_etl import etl_flow
+    from .flows.adr.etl import adr_etl_flow
     from ..etl.ingest import ingest_data
     from ..etl.validate import validate_data
     from ..etl.transform import transform_data
     from ..etl.export import export_data
     from ..connectors.sinks.delta import DeltaSink
 except Exception:
-    from src.orchestration.builder import PREFECT_AVAILABLE, PREFECT_VERSION  # type: ignore
-    from src.orchestration.athletics_etl import etl_flow  # type: ignore
-    from src.orchestration.adr_etl import adr_etl_flow  # type: ignore
-    from src.etl.ingest import ingest_data  # type: ignore
-    from src.etl.validate import validate_data  # type: ignore
-    from src.etl.transform import transform_data  # type: ignore
-    from src.etl.export import export_data  # type: ignore
-    from src.connectors.sinks.delta import DeltaSink  # type: ignore
+    from src.orchestration.core.builder import PREFECT_AVAILABLE, PREFECT_VERSION  # type: ignore
+    from src.orchestration.flows.athletics_etl import etl_flow                    # type: ignore
+    from src.orchestration.flows.adr.etl import adr_etl_flow                      # type: ignore
+    from src.etl.ingest import ingest_data                                         # type: ignore
+    from src.etl.validate import validate_data                                     # type: ignore
+    from src.etl.transform import transform_data                                   # type: ignore
+    from src.etl.export import export_data                                         # type: ignore
+    from src.connectors.sinks.delta import DeltaSink                               # type: ignore
 
 
 def _run_pipeline(entity: str, source: Optional[str] = None, export_name: Optional[str] = None, export: bool = False) -> Dict[str, Any]:
