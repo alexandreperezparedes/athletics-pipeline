@@ -73,3 +73,12 @@ class TestSprintTrialsSilverSteps:
     def test_gold_steps_list_is_empty(self):
         from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
         assert SPRINT_TRIALS_STEPS["sprint_trials"]["gold"] == []
+
+    def test_derive_step_trims_extra_whitespace_in_comment(self, spark):
+        data = [("2025/11/17", "0.12", "9.43", "Martin  70-71-150")]  # double space
+        df = spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
+        from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
+        silver_steps = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"]
+        df = silver_steps[0].run(df, "sprint_trials")
+        df = silver_steps[1].run(df, "sprint_trials")
+        assert df.first()["athlete_name"] == "Martin"

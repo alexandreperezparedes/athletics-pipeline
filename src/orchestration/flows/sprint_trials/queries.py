@@ -15,7 +15,7 @@ try:
 except Exception:
     from src.etl.steps import CastSpec, CastStep, DerivedSpec, DeriveStep  # type: ignore
 
-_COMMENT_PATTERN = r"^(.+) ([0-9]+)-([0-9]+)-([0-9]+)$"
+_COMMENT_PATTERN = r"^(.+?)[ \t]+([0-9]+)-([0-9]+)-([0-9]+)$"
 
 SPRINT_TRIALS_STEPS: dict = {
     "sprint_trials": {
