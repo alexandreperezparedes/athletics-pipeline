@@ -1,8 +1,9 @@
 """
 Data validation module - Bronze to Silver layer.
 
-ADR (Firebase) entities are handled by the generic query engine in
-``src/orchestration/query.py`` — no entity-specific code lives here.
+ADR (Firebase) entities are processed by the ADR ETL pipeline in
+``src/orchestration/flows/adr/etl.py`` using generic steps from
+``src/etl/steps.py`` — no entity-specific code lives here.
 """
 from datetime import datetime
 from typing import Dict, Tuple
@@ -48,26 +49,24 @@ class DataValidator:
         logger.info(f"Validation complete: {report['valid_records']} records promoted to Silver")
         return df_clean, report
 
-
-def validate_data(df: DataFrame, entity_type: str) -> Tuple[DataFrame, Dict]:
-    """
-    Main validation function — promotes data from Bronze to Silver layer.
-
-    Returns a clean DataFrame and a validation report. Does NOT write to disk —
-    the caller (flow) is responsible for persisting the result.
-
-    Supported entity types: athletes, events, performances.
-    ADR Firebase entities are handled by the query engine in adr_etl.py.
-    """
-    validator = DataValidator()
-
-    if entity_type == 'athletes':
-        df_clean, report = validator.validate_athletes(df)
-    elif entity_type in ('performances', 'events'):
-        df_clean = df.withColumn('_layer', sf.lit('silver')) \
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        """Implements the Step protocol. Validates and promotes df to Silver."""
+        if entity == 'athletes':
+            df_clean, report = self.validate_athletes(df)
+            logger.info(f"Validation report: {report}")
+            return df_clean
+        elif entity in ('performances', 'events'):
+            return df.withColumn('_layer', sf.lit('silver')) \
                      .withColumn('_validated_at', sf.lit(datetime.now().isoformat()))
-        report = {'total_records': df.count(), 'valid_records': df_clean.count(), 'issues': []}
-    else:
-        raise ValueError(f"Unknown entity type: {entity_type}")
+        else:
+            raise ValueError(f"Unknown entity type: {entity}")
 
-    return df_clean, report
+
+def validate_data(df: DataFrame, entity_type: str) -> DataFrame:
+    """
+    Promotes data from Bronze to Silver layer. Returns a clean DataFrame.
+
+    Does NOT write to disk — the caller (flow) is responsible for persisting
+    the result. Supported entity types: athletes, events, performances.
+    """
+    return DataValidator().run(df, entity_type)
