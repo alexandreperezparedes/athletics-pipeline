@@ -51,7 +51,7 @@ def _run_pipeline(entity: str, source: Optional[str] = None, export_name: Option
 
     df_bronze = ingest_data(source, entity)
 
-    df_silver, validation_report = validate_data(df_bronze, entity)
+    df_silver = validate_data(df_bronze, entity)
     sink = DeltaSink()
     sink.run(df_silver, table=f"silver.{entity}")
 
@@ -67,7 +67,6 @@ def _run_pipeline(entity: str, source: Optional[str] = None, export_name: Option
     return {
         "entity": entity,
         "source": source,
-        "validation": validation_report,
         "exported": exported,
     }
 
