@@ -2,6 +2,7 @@
 import hashlib
 import sys
 import shutil
+import uuid
 from pathlib import Path
 
 import pytest
@@ -42,14 +43,19 @@ class TestHashFile:
         assert ingestor._hash_file(file_a) == ingestor._hash_file(file_b)
 
 
+@pytest.fixture
+def log_table() -> str:
+    return f"bronze.test_log_{uuid.uuid4().hex[:8]}"
+
+
 class TestRawFileIngestorRun:
-    def test_first_run_copies_file_to_bronze(self, tmp_path, sample_csv_content):
+    def test_first_run_copies_file_to_bronze(self, tmp_path, sample_csv_content, log_table):
         raw_dir = tmp_path / "raw" / "test_source_first"
         raw_dir.mkdir(parents=True)
         bronze_dir = tmp_path / "bronze"
         (raw_dir / "trial_01.csv").write_bytes(sample_csv_content)
 
-        ingestor = RawFileIngestor("test_source_first", raw_base=str(tmp_path / "raw"), bronze_base=str(bronze_dir))
+        ingestor = RawFileIngestor("test_source_first", raw_base=str(tmp_path / "raw"), bronze_base=str(bronze_dir), log_table=log_table)
         ingested = ingestor.run()
 
         assert len(ingested) == 1
@@ -58,26 +64,26 @@ class TestRawFileIngestorRun:
         assert dest.name == "trial_01.csv"
         assert "partition=" in str(dest)
 
-    def test_second_run_skips_already_ingested(self, tmp_path, sample_csv_content):
+    def test_second_run_skips_already_ingested(self, tmp_path, sample_csv_content, log_table):
         raw_dir = tmp_path / "raw" / "test_source_idempotent"
         raw_dir.mkdir(parents=True)
         bronze_dir = tmp_path / "bronze"
         (raw_dir / "trial_01.csv").write_bytes(sample_csv_content)
 
-        ingestor = RawFileIngestor("test_source_idempotent", raw_base=str(tmp_path / "raw"), bronze_base=str(bronze_dir))
+        ingestor = RawFileIngestor("test_source_idempotent", raw_base=str(tmp_path / "raw"), bronze_base=str(bronze_dir), log_table=log_table)
         first_run = ingestor.run()
         second_run = ingestor.run()
 
         assert len(first_run) == 1
         assert len(second_run) == 0
 
-    def test_new_file_added_between_runs(self, tmp_path, sample_csv_content):
+    def test_new_file_added_between_runs(self, tmp_path, sample_csv_content, log_table):
         raw_dir = tmp_path / "raw" / "test_source_newfile"
         raw_dir.mkdir(parents=True)
         bronze_dir = tmp_path / "bronze"
         (raw_dir / "trial_01.csv").write_bytes(sample_csv_content)
 
-        ingestor = RawFileIngestor("test_source_newfile", raw_base=str(tmp_path / "raw"), bronze_base=str(bronze_dir))
+        ingestor = RawFileIngestor("test_source_newfile", raw_base=str(tmp_path / "raw"), bronze_base=str(bronze_dir), log_table=log_table)
         ingestor.run()
 
         (raw_dir / "trial_02.csv").write_bytes(b"Date, Split, Finish, Comment\n2025/11/18, 0.15, 9.10, Pedro 0-30-60\n")

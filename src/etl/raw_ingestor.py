@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
 
+import pyspark.sql.functions as sf
 from loguru import logger
 
 try:
@@ -37,10 +38,12 @@ class RawFileIngestor:
         source: str,
         raw_base: Optional[str] = None,
         bronze_base: Optional[str] = None,
+        log_table: str = "bronze.raw_ingestion_log",
     ) -> None:
         self._source = source
         self._raw_dir = Path(raw_base or _default_raw_base()) / source
         self._bronze_dir = Path(bronze_base or _default_bronze_base()) / source
+        self._log_table = log_table
         self._spark = config.get_spark()
 
     def run(self) -> List[str]:
@@ -88,14 +91,17 @@ class RawFileIngestor:
 
     def _known_hashes(self) -> set:
         try:
-            df = self._spark.table("bronze.raw_ingestion_log")
+            df = self._spark.table(self._log_table)
             return {
                 row.file_hash
-                for row in df.filter(f"source = '{self._source}'")
+                for row in df.filter(sf.col("source") == self._source)
                               .select("file_hash")
                               .collect()
             }
-        except Exception:
+        except Exception as exc:
+            msg = str(exc).lower()
+            if "table or view not found" not in msg and "nosuchTableexception" not in msg.lower():
+                logger.warning(f"[{self._source}] Could not read ingestion log ({type(exc).__name__}): {exc}")
             return set()
 
     def _copy_to_bronze(self, src: Path, partition_date: str) -> Path:
@@ -106,9 +112,8 @@ class RawFileIngestor:
         return dest
 
     def _count_rows(self, path: Path) -> int:
-        with open(path, "r", encoding="utf-8") as f:
-            total = sum(1 for _ in f)
-        return max(total - 1, 0)
+        with open(path, "rb") as f:
+            return max(f.read().count(b"\n") - 1, 0)
 
     def _append_to_log(self, entries: List[dict]) -> None:
         from pyspark.sql.types import LongType, StringType, StructField, StructType
@@ -121,4 +126,4 @@ class RawFileIngestor:
             StructField("row_count",      LongType(),   True),
         ])
         df = self._spark.createDataFrame(entries, schema=schema)
-        DeltaSink().run(df, table="bronze.raw_ingestion_log", mode="append")
+        DeltaSink().run(df, table=self._log_table, mode="append")
