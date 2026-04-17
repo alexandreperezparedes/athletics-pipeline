@@ -82,3 +82,14 @@ class TestSprintTrialsSilverSteps:
         df = silver_steps[0].run(df, "sprint_trials")
         df = silver_steps[1].run(df, "sprint_trials")
         assert df.first()["athlete_name"] == "Martin"
+
+
+class TestSprintTrialsBronze:
+    def test_bronze_delegates_to_raw_ingestor(self, tmp_path):
+        """_sprint_trials_bronze returns a list (possibly empty) without raising."""
+        from src.orchestration.flows.sprint_trials.etl import _sprint_trials_bronze
+        raw_dir = tmp_path / "raw" / "sprint_trials"
+        raw_dir.mkdir(parents=True)
+        bronze_dir = tmp_path / "bronze"
+        result = _sprint_trials_bronze(raw_base=str(tmp_path / "raw"), bronze_base=str(bronze_dir))
+        assert isinstance(result, list)
