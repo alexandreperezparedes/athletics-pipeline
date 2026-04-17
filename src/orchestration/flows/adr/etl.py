@@ -208,9 +208,6 @@ def _adr_pipeline(
     return results
 
 
-_adr_pipeline.__name__ = "adr_pipeline"
-_adr_pipeline.__qualname__ = "adr_pipeline"
-
 adr_etl_flow: Callable = _wrap_as_flow(_adr_pipeline, name="adr_pipeline")
 
 

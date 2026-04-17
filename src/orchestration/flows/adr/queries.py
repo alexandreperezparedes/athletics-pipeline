@@ -11,16 +11,16 @@ pipeline loops in etl.py, not by the steps themselves.
 
 Source schema documented in: _reverse_engineering/adr_encoder_api_analysis.md
 """
-from src.etl.steps import (
-    CastSpec,
-    CastStep,
-    ColumnSpec,
-    DerivedSpec,
-    DeriveStep,
-    ExplodeStep,
-    SplitArraySpec,
-    SplitArrayStep,
-)
+try:
+    from ....etl.steps import (
+        CastSpec, CastStep, ColumnSpec, DerivedSpec, DeriveStep,
+        ExplodeStep, SplitArraySpec, SplitArrayStep,
+    )
+except Exception:
+    from src.etl.steps import (  # type: ignore
+        CastSpec, CastStep, ColumnSpec, DerivedSpec, DeriveStep,
+        ExplodeStep, SplitArraySpec, SplitArrayStep,
+    )
 
 # ---------------------------------------------------------------------------
 # encoder_sessions  (Firestore: entrenamientos, filter: dispositivo='encoder')
