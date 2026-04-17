@@ -2,6 +2,8 @@
 
 # Data paths - Medallion Architecture
 paths:
+  raw: "data/raw"
+
   # Bronze: Raw data as-is from source
   bronze: "data/bronze"
   
