@@ -45,6 +45,10 @@ def _read_bronze(date: Optional[str] = None):
     entity_dir = os.path.join(_bronze_dir(), "sprint_trials")
     if date:
         partition = os.path.join(entity_dir, f"partition={date}")
+        if not os.path.isdir(partition):
+            raise FileNotFoundError(
+                f"No bronze partition for sprint_trials at {partition}"
+            )
     else:
         if not os.path.isdir(entity_dir):
             raise FileNotFoundError(f"No bronze data for sprint_trials at {entity_dir}")
@@ -100,8 +104,9 @@ def _sprint_trials_silver(date: Optional[str] = None) -> Any:
         df.withColumn("_layer", sf.lit("silver"))
           .withColumn("_validated_at", sf.lit(ts))
     )
+    row_count = df.count()
     DeltaSink().run(df, table="silver.sprint_trials", mode="overwrite")
-    logger.info(f"[sprint_trials] Silver: {df.count()} rows")
+    logger.info(f"[sprint_trials] Silver: {row_count} rows")
     return df
 
 
@@ -117,8 +122,9 @@ def _sprint_trials_gold(df: Any) -> Any:
         df.withColumn("_layer", sf.lit("gold"))
           .withColumn("_transformed_at", sf.lit(ts))
     )
+    row_count = df.count()
     DeltaSink().run(df, table="gold.sprint_trials", mode="overwrite")
-    logger.info(f"[sprint_trials] Gold: {df.count()} rows")
+    logger.info(f"[sprint_trials] Gold: {row_count} rows")
     return df
 
 
