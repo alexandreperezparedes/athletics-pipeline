@@ -101,3 +101,18 @@ class TestRawFileIngestorRun:
         result = ingestor.run()
 
         assert result == []
+
+    def test_hidden_files_are_skipped(self, tmp_path):
+        import uuid
+        raw_dir = tmp_path / "raw" / "test_source_hidden"
+        raw_dir.mkdir(parents=True)
+        bronze_dir = tmp_path / "bronze"
+        (raw_dir / ".gitkeep").write_bytes(b"")
+        (raw_dir / "trial.csv").write_bytes(b"Date,Split\n2025-01-01,0.12\n")
+        log_table = f"bronze.test_log_{uuid.uuid4().hex[:8]}"
+
+        ingestor = RawFileIngestor("test_source_hidden", raw_base=str(tmp_path / "raw"), bronze_base=str(bronze_dir), log_table=log_table)
+        result = ingestor.run()
+
+        assert len(result) == 1
+        assert Path(result[0]).name == "trial.csv"

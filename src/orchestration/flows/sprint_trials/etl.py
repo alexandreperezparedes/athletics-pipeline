@@ -21,6 +21,7 @@ try:
     from ...core.builder import _wrap_as_task, _wrap_as_flow
     from .queries import SPRINT_TRIALS_STEPS
     from ....connectors.sinks.delta import DeltaSink
+    from ....connectors.sinks.json import JSONSink
     from ....etl.raw_ingestor import RawFileIngestor
     from ....utils.config import config
     from ....utils.io import load_config
@@ -28,6 +29,7 @@ except Exception:
     from src.orchestration.core.builder import _wrap_as_task, _wrap_as_flow  # type: ignore
     from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS  # type: ignore
     from src.connectors.sinks.delta import DeltaSink                               # type: ignore
+    from src.connectors.sinks.json import JSONSink                                 # type: ignore
     from src.etl.raw_ingestor import RawFileIngestor                               # type: ignore
     from src.utils.config import config                                             # type: ignore
     from src.utils.io import load_config                                            # type: ignore
@@ -146,10 +148,6 @@ def _sprint_trials_pipeline(
     if export and gold_df is not None and not gold_df.isEmpty():
         gold_path = load_config("configs/config.yaml")["paths"]["gold"]
         dest = os.path.join(gold_path, "sprint_trials", "sprint_trials_final")
-        try:
-            from ....connectors.sinks.json import JSONSink
-        except Exception:
-            from src.connectors.sinks.json import JSONSink  # type: ignore
         JSONSink().run(gold_df, dest)
         logger.info(f"[sprint_trials] exported Gold to JSON: {dest}")
 

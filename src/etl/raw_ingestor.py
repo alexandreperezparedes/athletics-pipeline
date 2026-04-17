@@ -47,7 +47,10 @@ class RawFileIngestor:
         self._spark = config.get_spark()
 
     def run(self) -> List[str]:
-        all_files = [f for f in self._raw_dir.iterdir() if f.is_file()] if self._raw_dir.exists() else []
+        all_files = [
+            f for f in self._raw_dir.iterdir()
+            if f.is_file() and not f.name.startswith(".")
+        ] if self._raw_dir.exists() else []
         if not all_files:
             logger.info(f"[{self._source}] No files in {self._raw_dir}")
             return []
