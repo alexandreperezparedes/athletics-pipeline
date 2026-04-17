@@ -100,7 +100,12 @@ class RawFileIngestor:
             }
         except Exception as exc:
             msg = str(exc).lower()
-            if "table or view not found" not in msg and "nosuchTableexception" not in msg.lower():
+            expected = (
+                "table or view not found" in msg
+                or "table_or_view_not_found" in msg
+                or "nosuchtableexception" in msg
+            )
+            if not expected:
                 logger.warning(f"[{self._source}] Could not read ingestion log ({type(exc).__name__}): {exc}")
             return set()
 
@@ -113,7 +118,8 @@ class RawFileIngestor:
 
     def _count_rows(self, path: Path) -> int:
         with open(path, "rb") as f:
-            return max(f.read().count(b"\n") - 1, 0)
+            lines = f.readlines()
+        return max(len(lines) - 1, 0)
 
     def _append_to_log(self, entries: List[dict]) -> None:
         from pyspark.sql.types import LongType, StringType, StructField, StructType
