@@ -34,6 +34,33 @@ except Exception:
     from src.utils.config import config                                             # type: ignore
     from src.utils.io import load_config                                            # type: ignore
 
+_V1_COMMENT_PATTERN = r"^(.+?)[ \t]+([0-9]+)-([0-9]+)-([0-9]+)$"
+
+
+def _normalize_v1_format(df):
+    df = (
+        df
+        .withColumn("athlete_name",
+                    sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 1))
+        .withColumn("start_distance",
+                    sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 2).cast("integer"))
+        .withColumn("split_distance",
+                    sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 3).cast("integer"))
+        .withColumn("end_distance",
+                    sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 4).cast("integer"))
+        .withColumn(
+            "test_name",
+            sf.when(sf.col("start_distance") > 1, sf.lit("carrera lanzada"))
+              .otherwise(sf.lit("carrera")),
+        )
+    )
+    return df.select(
+        "Date", "Split", "Finish",
+        "athlete_name", "test_name",
+        "start_distance", "split_distance", "end_distance",
+    )
+
+
 ALL_LAYERS = ("bronze", "silver", "gold")
 
 

@@ -96,6 +96,64 @@ class TestSprintTrialsSilverSteps:
         assert df.first()["athlete_name"] == "Martin"
 
 
+class TestNormalizeV1Format:
+    @pytest.fixture
+    def v1_df(self, spark):
+        data = [
+            ("2025/11/17 20:40:06", "0.12", "9.43", "Martin 70-71-150"),
+            ("2025/11/17 20:35:51", "0.10", "10.31", "Corredoira 220-221-300"),
+            ("2025/11/17 20:28:22", "4.93", "7.69", "Saray 1-31-51"),
+        ]
+        return spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
+
+    def test_extracts_athlete_name(self, v1_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
+        result = _normalize_v1_format(v1_df)
+        martin = result.filter("athlete_name = 'Martin'").first()
+        assert martin is not None
+
+    def test_extracts_distances(self, v1_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
+        result = _normalize_v1_format(v1_df)
+        row = result.filter("athlete_name = 'Corredoira'").first()
+        assert row["start_distance"] == 220
+        assert row["split_distance"] == 221
+        assert row["end_distance"] == 300
+
+    def test_test_name_carrera_lanzada_when_start_gt_one(self, v1_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
+        result = _normalize_v1_format(v1_df)
+        row = result.filter("athlete_name = 'Martin'").first()
+        assert row["test_name"] == "carrera lanzada"
+
+    def test_test_name_carrera_when_start_lte_one(self, v1_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
+        result = _normalize_v1_format(v1_df)
+        row = result.filter("athlete_name = 'Saray'").first()
+        assert row["test_name"] == "carrera"
+
+    def test_handles_multi_word_athlete_name(self, spark):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
+        data = [("2025/11/17", "0.12", "9.43", "Jose Maria 0-30-60")]
+        df = spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
+        result = _normalize_v1_format(df)
+        assert result.first()["athlete_name"] == "Jose Maria"
+
+    def test_handles_extra_whitespace_in_comment(self, spark):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
+        data = [("2025/11/17", "0.12", "9.43", "Martin  70-71-150")]
+        df = spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
+        result = _normalize_v1_format(df)
+        assert result.first()["athlete_name"] == "Martin"
+
+    def test_output_columns(self, v1_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
+        result = _normalize_v1_format(v1_df)
+        expected = {"Date", "Split", "Finish", "athlete_name", "test_name",
+                    "start_distance", "split_distance", "end_distance"}
+        assert set(result.columns) == expected
+
+
 class TestSprintTrialsBronze:
     def test_bronze_delegates_to_raw_ingestor(self, tmp_path):
         """_sprint_trials_bronze returns a list (possibly empty) without raising."""
