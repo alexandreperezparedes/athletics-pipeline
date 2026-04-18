@@ -193,6 +193,54 @@ class TestSprintTrialsBronze:
         assert isinstance(result, list)
 
 
+class TestSprintTrialsSilverIntegration:
+    def test_unified_schema_from_v1_format(self, spark):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
+        from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
+        data = [("2025/11/17 20:40:06", "0.12", "9.43", "Martin 70-71-150")]
+        df = spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
+        normalized = _normalize_v1_format(df)
+        cast_step = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"][0]
+        result = cast_step.run(normalized, "sprint_trials")
+        assert result.schema["split_time"].dataType.simpleString() == "double"
+        assert result.schema["finish_time"].dataType.simpleString() == "double"
+        assert "athlete_name" in result.columns
+        assert "test_name" in result.columns
+
+    def test_unified_schema_from_v2_format(self, spark):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
+        from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS, TABLA_DISTANCE_MAP
+        data = [("Ari", "Carrera tabla standard", "2026/04/17 20:23:05", "1.39", "2.82", "")]
+        df = spark.createDataFrame(
+            data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
+        )
+        normalized = _normalize_v2_format(df, TABLA_DISTANCE_MAP, lambda _: None)
+        cast_step = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"][0]
+        result = cast_step.run(normalized, "sprint_trials")
+        assert result.schema["split_time"].dataType.simpleString() == "double"
+        assert result.schema["finish_time"].dataType.simpleString() == "double"
+        assert result.first()["athlete_name"] == "Ari"
+        assert result.first()["start_distance"] == -20
+
+    def test_mixed_format_union_produces_all_rows(self, spark):
+        from src.orchestration.flows.sprint_trials.etl import (
+            _normalize_v1_format, _normalize_v2_format,
+        )
+        from src.orchestration.flows.sprint_trials.queries import TABLA_DISTANCE_MAP
+        v1_data = [("2025/11/17", "0.12", "9.43", "Martin 70-71-150")]
+        v2_data = [("Ari", "Carrera tabla standard", "2026/04/17", "1.39", "2.82", "")]
+        v1_df = spark.createDataFrame(v1_data, ["Date", "Split", "Finish", "Comment"])
+        v2_df = spark.createDataFrame(
+            v2_data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
+        )
+        combined = _normalize_v1_format(v1_df).unionByName(
+            _normalize_v2_format(v2_df, TABLA_DISTANCE_MAP, lambda _: None)
+        )
+        assert combined.count() == 2
+        athletes = {r["athlete_name"] for r in combined.collect()}
+        assert athletes == {"Martin", "Ari"}
+
+
 class TestReadBronze:
     def test_mixed_format_partition_preserves_all_columns(self, tmp_path, spark):
         """Both Athlete (v2) and Comment (v1) columns survive with correct data."""

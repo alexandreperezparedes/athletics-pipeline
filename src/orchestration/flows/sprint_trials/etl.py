@@ -19,7 +19,7 @@ from loguru import logger
 
 try:
     from ...core.builder import _wrap_as_task, _wrap_as_flow
-    from .queries import SPRINT_TRIALS_STEPS
+    from .queries import SPRINT_TRIALS_STEPS, TABLA_DISTANCE_MAP
     from ....connectors.sinks.delta import DeltaSink
     from ....connectors.sinks.json import JSONSink
     from ....etl.raw_ingestor import RawFileIngestor
@@ -27,7 +27,7 @@ try:
     from ....utils.io import load_config
 except Exception:
     from src.orchestration.core.builder import _wrap_as_task, _wrap_as_flow  # type: ignore
-    from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS  # type: ignore
+    from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS, TABLA_DISTANCE_MAP  # type: ignore
     from src.connectors.sinks.delta import DeltaSink                               # type: ignore
     from src.connectors.sinks.json import JSONSink                                 # type: ignore
     from src.etl.raw_ingestor import RawFileIngestor                               # type: ignore
@@ -172,18 +172,29 @@ def _sprint_trials_silver(date: Optional[str] = None) -> Any:
     if df.isEmpty():
         logger.warning("[sprint_trials] Bronze is empty — skipping Silver.")
         return df
+
+    if "Athlete" not in df.columns:
+        normalized = _normalize_v1_format(df)
+    else:
+        v1_df = df.filter(sf.col("Athlete").isNull())
+        v2_df = df.filter(sf.col("Athlete").isNotNull())
+        normalized = _normalize_v1_format(v1_df).unionByName(
+            _normalize_v2_format(v2_df, TABLA_DISTANCE_MAP, logger.warning)
+        )
+
     for step in silver_steps:
-        df = step.run(df, "sprint_trials")
-    df = df.dropDuplicates()
+        normalized = step.run(normalized, "sprint_trials")
+    normalized = normalized.dropDuplicates()
     ts = datetime.now().isoformat()
-    df = (
-        df.withColumn("_layer", sf.lit("silver"))
-          .withColumn("_validated_at", sf.lit(ts))
+    normalized = (
+        normalized
+        .withColumn("_layer", sf.lit("silver"))
+        .withColumn("_validated_at", sf.lit(ts))
     )
-    row_count = df.count()
-    DeltaSink().run(df, table="silver.sprint_trials", mode="overwrite")
+    row_count = normalized.count()
+    DeltaSink().run(normalized, table="silver.sprint_trials", mode="overwrite")
     logger.info(f"[sprint_trials] Silver: {row_count} rows")
-    return df
+    return normalized
 
 
 def _sprint_trials_gold(df: Any) -> Any:
