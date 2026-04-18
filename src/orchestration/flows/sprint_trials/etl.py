@@ -137,15 +137,23 @@ def _read_bronze(date: Optional[str] = None):
     if not files:
         raise FileNotFoundError(f"No CSV files for sprint_trials in {partition}")
 
-    df = (
-        config.get_spark()
-        .read
+    spark = config.get_spark()
+    read_opts = (
+        spark.read
         .option("header", "true")
         .option("ignoreLeadingWhiteSpace", "true")
         .option("ignoreTrailingWhiteSpace", "true")
-        .csv(files)
     )
-    return df.toDF(*[c.strip() for c in df.columns])
+    dfs = []
+    for file_path in files:
+        file_df = read_opts.csv(file_path)
+        file_df = file_df.toDF(*[c.strip() for c in file_df.columns])
+        dfs.append(file_df)
+
+    result = dfs[0]
+    for other in dfs[1:]:
+        result = result.unionByName(other, allowMissingColumns=True)
+    return result
 
 
 def _sprint_trials_bronze(

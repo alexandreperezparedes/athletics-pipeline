@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import pyspark.sql.functions as sf
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -190,3 +191,45 @@ class TestSprintTrialsBronze:
         bronze_dir = tmp_path / "bronze"
         result = _sprint_trials_bronze(raw_base=str(tmp_path / "raw"), bronze_base=str(bronze_dir))
         assert isinstance(result, list)
+
+
+class TestReadBronze:
+    def test_mixed_format_partition_preserves_all_columns(self, tmp_path, spark):
+        """Both Athlete (v2) and Comment (v1) columns survive with correct data."""
+        import csv
+        partition = tmp_path / "sprint_trials" / "partition=20260418"
+        partition.mkdir(parents=True)
+
+        v1_file = partition / "a_v1.csv"
+        with open(v1_file, "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["Date", "Split", "Finish", "Comment"])
+            writer.writerow(["2025/11/17 20:40:06", "0.12", "9.43", "Martin 70-71-150"])
+
+        v2_file = partition / "z_v2.csv"
+        with open(v2_file, "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["Athlete", "Test", "Date", "Split", "Finish", "Comment"])
+            writer.writerow(["Ari", "Carrera tabla standard", "2026/04/17", "1.39", "2.82", ""])
+
+        from src.orchestration.flows.sprint_trials import etl as etl_mod
+        original_bronze_dir = etl_mod._bronze_dir
+
+        def _patched_bronze_dir():
+            return str(tmp_path)
+
+        etl_mod._bronze_dir = _patched_bronze_dir
+        try:
+            df = etl_mod._read_bronze(date="20260418")
+            assert "Athlete" in df.columns
+            assert "Test" in df.columns
+            assert "Comment" in df.columns
+            assert df.count() == 2
+            v1_row = df.filter(sf.col("Date").contains("2025")).first()
+            v2_row = df.filter(sf.col("Date").contains("2026")).first()
+            assert v1_row is not None, "V1 format row (2025 date) should exist"
+            assert v2_row is not None, "V2 format row (2026 date) should exist"
+            assert v2_row["Athlete"] == "Ari", f"V2 Athlete should be 'Ari', got {v2_row['Athlete']}"
+            assert v2_row["Test"] == "Carrera tabla standard", f"V2 Test should be 'Carrera tabla standard', got {v2_row['Test']}"
+        finally:
+            etl_mod._bronze_dir = original_bronze_dir
