@@ -118,6 +118,69 @@ class TestNormalizeV1Format:
         assert set(result.columns) == expected
 
 
+class TestNormalizeV2Format:
+    @pytest.fixture
+    def v2_df(self, spark):
+        data = [
+            ("Ari", "Carrera tabla standard",   "2026/04/17 20:23:05", "1.39", "2.82", ""),
+            ("Ari", "Carrera tabla +2 apoyos",  "2026/04/17 20:51:15", "1.34", "2.78", ""),
+            ("Ari", "Carre tabla -2 apoyos",    "2026/04/17 20:34:28", "1.44", "2.84", ""),
+        ]
+        return spark.createDataFrame(
+            data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
+        )
+
+    def test_athlete_name_from_athlete_column(self, v2_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
+        result = _normalize_v2_format(v2_df, {"tabla": (-20, -10, 0)}, lambda _: None)
+        assert all(r["athlete_name"] == "Ari" for r in result.collect())
+
+    def test_carre_tabla_typo_fixed(self, v2_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
+        result = _normalize_v2_format(v2_df, {"tabla": (-20, -10, 0)}, lambda _: None)
+        test_names = {r["test_name"] for r in result.collect()}
+        assert "Carre tabla -2 apoyos" not in test_names
+        assert "Carrera tabla -2 apoyos" in test_names
+
+    def test_tabla_distances_applied(self, v2_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
+        result = _normalize_v2_format(v2_df, {"tabla": (-20, -10, 0)}, lambda _: None)
+        for row in result.collect():
+            assert row["start_distance"] == -20
+            assert row["split_distance"] == -10
+            assert row["end_distance"] == 0
+
+    def test_unknown_test_sets_null_distances(self, spark):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
+        data = [("Ari", "Unknown Test", "2026/04/17", "1.39", "2.82", "")]
+        df = spark.createDataFrame(
+            data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
+        )
+        result = _normalize_v2_format(df, {"tabla": (-20, -10, 0)}, lambda _: None)
+        row = result.first()
+        assert row["start_distance"] is None
+        assert row["split_distance"] is None
+        assert row["end_distance"] is None
+
+    def test_unknown_test_emits_warning(self, spark):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
+        data = [("Ari", "Unknown Test", "2026/04/17", "1.39", "2.82", "")]
+        df = spark.createDataFrame(
+            data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
+        )
+        warnings: list[str] = []
+        _normalize_v2_format(df, {"tabla": (-20, -10, 0)}, warnings.append)
+        assert len(warnings) == 1
+        assert "Unknown Test" in warnings[0]
+
+    def test_output_columns(self, v2_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
+        result = _normalize_v2_format(v2_df, {"tabla": (-20, -10, 0)}, lambda _: None)
+        expected = {"Date", "Split", "Finish", "athlete_name", "test_name",
+                    "start_distance", "split_distance", "end_distance"}
+        assert set(result.columns) == expected
+
+
 class TestSprintTrialsBronze:
     def test_bronze_delegates_to_raw_ingestor(self, tmp_path):
         """_sprint_trials_bronze returns a list (possibly empty) without raising."""

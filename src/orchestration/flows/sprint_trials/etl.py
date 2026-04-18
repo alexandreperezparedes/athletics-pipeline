@@ -61,6 +61,47 @@ def _normalize_v1_format(df):
     )
 
 
+def _normalize_v2_format(df, distance_map, warn_fn):
+    """Normalize Test name and assign distances from distance_map. Warn on unmatched tests."""
+    df = df.withColumn(
+        "test_name",
+        sf.regexp_replace("Test", r"(?i)^Carre\s+tabla", "Carrera tabla"),
+    ).withColumn("athlete_name", sf.col("Athlete"))
+
+    start_expr = sf.lit(None).cast("integer")
+    split_expr = sf.lit(None).cast("integer")
+    end_expr   = sf.lit(None).cast("integer")
+    for pattern, (start, split, end) in distance_map.items():
+        cond = sf.lower(sf.col("test_name")).contains(pattern)
+        start_expr = sf.when(cond, sf.lit(start)).otherwise(start_expr)
+        split_expr = sf.when(cond, sf.lit(split)).otherwise(split_expr)
+        end_expr   = sf.when(cond, sf.lit(end)).otherwise(end_expr)
+
+    df = (
+        df
+        .withColumn("start_distance", start_expr)
+        .withColumn("split_distance", split_expr)
+        .withColumn("end_distance",   end_expr)
+    )
+
+    unmatched = (
+        df.filter(sf.col("start_distance").isNull())
+          .select("test_name")
+          .distinct()
+          .collect()
+    )
+    for row in unmatched:
+        warn_fn(
+            f"[sprint_trials] Unrecognized test name '{row['test_name']}': distances set to null"
+        )
+
+    return df.select(
+        "Date", "Split", "Finish",
+        "athlete_name", "test_name",
+        "start_distance", "split_distance", "end_distance",
+    )
+
+
 ALL_LAYERS = ("bronze", "silver", "gold")
 
 
