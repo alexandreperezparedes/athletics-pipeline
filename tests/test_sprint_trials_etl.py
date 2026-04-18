@@ -70,6 +70,18 @@ class TestSprintTrialsSilverSteps:
         df = silver_steps[1].run(df, "sprint_trials")
         assert df.first()["athlete_name"] == "Jose Maria"
 
+    def test_tabla_distance_map_has_tabla_key(self):
+        from src.orchestration.flows.sprint_trials.queries import TABLA_DISTANCE_MAP
+        assert "tabla" in TABLA_DISTANCE_MAP
+        assert TABLA_DISTANCE_MAP["tabla"] == (-20, -10, 0)
+
+    def test_silver_steps_has_only_cast_step(self):
+        from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
+        from src.etl.steps import CastStep
+        silver_steps = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"]
+        assert len(silver_steps) == 1
+        assert isinstance(silver_steps[0], CastStep)
+
     def test_gold_steps_list_is_empty(self):
         from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
         assert SPRINT_TRIALS_STEPS["sprint_trials"]["gold"] == []
