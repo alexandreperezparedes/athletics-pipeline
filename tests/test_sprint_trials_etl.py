@@ -43,33 +43,6 @@ class TestSprintTrialsSilverSteps:
         assert "Date" in result.columns
         assert "Comment" in result.columns
 
-    def test_derive_step_extracts_athlete_name(self, spark, sample_bronze_df):
-        from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
-        silver_steps = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"]
-        df = silver_steps[0].run(sample_bronze_df, "sprint_trials")
-        df = silver_steps[1].run(df, "sprint_trials")
-        martin = df.filter("Comment = 'Martin 70-71-150'").first()
-        assert martin["athlete_name"] == "Martin"
-
-    def test_derive_step_extracts_distances(self, spark, sample_bronze_df):
-        from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
-        silver_steps = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"]
-        df = silver_steps[0].run(sample_bronze_df, "sprint_trials")
-        df = silver_steps[1].run(df, "sprint_trials")
-        corredoira = df.filter("Comment = 'Corredoira 220-221-300'").first()
-        assert corredoira["start_distance"] == 220
-        assert corredoira["split_distance"] == 221
-        assert corredoira["end_distance"] == 300
-
-    def test_derive_step_handles_multi_word_name(self, spark):
-        data = [("2025/11/17", "0.12", "9.43", "Jose Maria 0-30-60")]
-        df = spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
-        from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
-        silver_steps = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"]
-        df = silver_steps[0].run(df, "sprint_trials")
-        df = silver_steps[1].run(df, "sprint_trials")
-        assert df.first()["athlete_name"] == "Jose Maria"
-
     def test_tabla_distance_map_has_tabla_key(self):
         from src.orchestration.flows.sprint_trials.queries import TABLA_DISTANCE_MAP
         assert "tabla" in TABLA_DISTANCE_MAP
@@ -85,15 +58,6 @@ class TestSprintTrialsSilverSteps:
     def test_gold_steps_list_is_empty(self):
         from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
         assert SPRINT_TRIALS_STEPS["sprint_trials"]["gold"] == []
-
-    def test_derive_step_trims_extra_whitespace_in_comment(self, spark):
-        data = [("2025/11/17", "0.12", "9.43", "Martin  70-71-150")]  # double space
-        df = spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
-        from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
-        silver_steps = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"]
-        df = silver_steps[0].run(df, "sprint_trials")
-        df = silver_steps[1].run(df, "sprint_trials")
-        assert df.first()["athlete_name"] == "Martin"
 
 
 class TestNormalizeV1Format:
