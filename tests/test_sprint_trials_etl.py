@@ -229,6 +229,7 @@ class TestReadBronze:
             v2_row = df.filter(sf.col("Date").contains("2026")).first()
             assert v1_row is not None, "V1 format row (2025 date) should exist"
             assert v2_row is not None, "V2 format row (2026 date) should exist"
+            assert v1_row["Athlete"] is None
             assert v2_row["Athlete"] == "Ari", f"V2 Athlete should be 'Ari', got {v2_row['Athlete']}"
             assert v2_row["Test"] == "Carrera tabla standard", f"V2 Test should be 'Carrera tabla standard', got {v2_row['Test']}"
         finally:

@@ -132,7 +132,7 @@ def _read_bronze(date: Optional[str] = None):
     files = [
         os.path.join(partition, f)
         for f in os.listdir(partition)
-        if f.endswith(".csv")
+        if f.endswith(".csv") and not f.startswith(".")
     ]
     if not files:
         raise FileNotFoundError(f"No CSV files for sprint_trials in {partition}")
