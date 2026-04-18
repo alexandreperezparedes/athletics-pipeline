@@ -29,20 +29,26 @@ def sample_bronze_df(spark):
 class TestSprintTrialsSilverSteps:
     def test_cast_step_converts_split_and_finish_to_double(self, spark, sample_bronze_df):
         from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
-        silver_steps = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"]
-        cast_step = silver_steps[0]
-        result = cast_step.run(sample_bronze_df, "sprint_trials")
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
+        normalized = _normalize_v1_format(sample_bronze_df)
+        cast_step = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"][0]
+        result = cast_step.run(normalized, "sprint_trials")
         assert result.schema["split_time"].dataType.simpleString() == "double"
         assert result.schema["finish_time"].dataType.simpleString() == "double"
         assert "Split" not in result.columns
         assert "Finish" not in result.columns
 
-    def test_cast_step_preserves_other_columns(self, spark, sample_bronze_df):
+    def test_cast_step_preserves_other_columns(self, spark):
         from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
-        silver_steps = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"]
-        result = silver_steps[0].run(sample_bronze_df, "sprint_trials")
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
+        data = [("2025/11/17 20:40:06", "0.12", "9.43", "Martin 70-71-150")]
+        raw = spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
+        normalized = _normalize_v1_format(raw)
+        result = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"][0].run(normalized, "sprint_trials")
         assert "Date" in result.columns
-        assert "Comment" in result.columns
+        assert "athlete_name" in result.columns
+        assert "test_name" in result.columns
+        assert "start_distance" in result.columns
 
     def test_tabla_distance_map_has_tabla_key(self):
         from src.orchestration.flows.sprint_trials.queries import TABLA_DISTANCE_MAP
