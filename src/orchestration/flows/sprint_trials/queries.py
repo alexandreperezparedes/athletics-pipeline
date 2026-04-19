@@ -29,6 +29,8 @@ SPRINT_TRIALS_STEPS: dict = {
                 DerivedSpec("split_ratio",             "split_time / finish_time"),
                 DerivedSpec("velocity_gain",           "velocity_finish - velocity_split"),
                 DerivedSpec("velocity_gain_pct",       "(velocity_finish - velocity_split) / velocity_split * 100"),
+                DerivedSpec("acceleration_from_rest_split", "CASE WHEN ABS(start_distance) <= 1 THEN 2 * first_segment_distance / (split_time * split_time) ELSE NULL END"),  # d = ½at² → a = 2d/t², first segment only
+                DerivedSpec("acceleration_from_rest_full",  "CASE WHEN ABS(start_distance) <= 1 THEN 2 * total_distance / (finish_time * finish_time) ELSE NULL END"),  # same formula over full run
             ]),
         ],
     }
