@@ -25,7 +25,7 @@ SPRINT_TRIALS_STEPS: dict = {
                 DerivedSpec("velocity_split",          "first_segment_distance / split_time"),
                 DerivedSpec("velocity_finish",         "second_segment_distance / second_split_time"),
                 DerivedSpec("velocity_average",        "total_distance / finish_time"),
-                DerivedSpec("acceleration",            "(velocity_finish - velocity_split) / (finish_time / 2)"),  # finish_time/2 approximates mid-race time
+                DerivedSpec("acceleration",            "(velocity_finish - velocity_split) / (finish_time / 2)"),  # delta between segment midpoints = finish_time/2 (exact)
                 DerivedSpec("split_ratio",             "split_time / finish_time"),
                 DerivedSpec("velocity_gain",           "velocity_finish - velocity_split"),
                 DerivedSpec("velocity_gain_pct",       "(velocity_finish - velocity_split) / velocity_split * 100"),
