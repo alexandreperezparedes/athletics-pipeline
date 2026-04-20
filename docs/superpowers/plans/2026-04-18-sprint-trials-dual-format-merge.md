@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Merge old-format (Date/Split/Finish/Comment) and new-format (Athlete/Test/Date/Split/Finish/Comment) Sprint Trials CSVs into a single unified silver schema.
+**Goal:** Merge v1-format (Date/Split/Finish/Comment) and v2-format (Athlete/Test/Date/Split/Finish/Comment) Sprint Trials CSVs into a single unified silver schema.
 
-**Architecture:** `_read_bronze` reads each CSV individually and unions with `allowMissingColumns=True` so mixed-format partitions produce a single DataFrame where old-format rows have `Athlete=null`. `_sprint_trials_silver` detects format by column presence, applies format-specific normalization helpers, unions the results, and runs the existing `CastStep`. `TABLA_DISTANCE_MAP` in `queries.py` drives distance assignment for new-format tests.
+**Architecture:** `_read_bronze` reads each CSV individually and unions with `allowMissingColumns=True` so mixed-format partitions produce a single DataFrame where v1-format rows have `Athlete=null`. `_sprint_trials_silver` detects format by column presence, applies format-specific normalization helpers, unions the results, and runs the existing `CastStep`. `TABLA_DISTANCE_MAP` in `queries.py` drives distance assignment for v2-format tests.
 
 **Tech Stack:** PySpark 3.5.x, `pyspark.sql.functions`, loguru, pytest
 
@@ -15,7 +15,7 @@
 | File | Change |
 |---|---|
 | `src/orchestration/flows/sprint_trials/queries.py` | Add `TABLA_DISTANCE_MAP`; remove `DeriveStep` from silver steps |
-| `src/orchestration/flows/sprint_trials/etl.py` | Update `_read_bronze` (per-file union); add `_normalize_old_format`, `_normalize_new_format`; update `_sprint_trials_silver` |
+| `src/orchestration/flows/sprint_trials/etl.py` | Update `_read_bronze` (per-file union); add `_normalize_v1_format`, `_normalize_v2_format`; update `_sprint_trials_silver` |
 | `tests/test_sprint_trials_etl.py` | Update broken tests; add tests for both normalizers and mixed-format union |
 
 ---
@@ -96,22 +96,22 @@ git commit -m "feat(sprint-trials): add TABLA_DISTANCE_MAP, remove DeriveStep fr
 
 ---
 
-### Task 2: Add `_normalize_old_format` to `etl.py`
+### Task 2: Add `_normalize_v1_format` to `etl.py`
 
 **Files:**
 - Modify: `src/orchestration/flows/sprint_trials/etl.py`
 - Test: `tests/test_sprint_trials_etl.py`
 
-Old-format rows: parse `Comment` → `athlete_name`, distances, `test_name`. Produces columns: `Date, Split, Finish, athlete_name, test_name, start_distance, split_distance, end_distance`.
+v1-format rows: parse `Comment` → `athlete_name`, distances, `test_name`. Produces columns: `Date, Split, Finish, athlete_name, test_name, start_distance, split_distance, end_distance`.
 
 - [ ] **Step 1: Write the failing tests**
 
-Add a new class `TestNormalizeOldFormat` in `tests/test_sprint_trials_etl.py`:
+Add a new class `TestNormalizeV1Format` in `tests/test_sprint_trials_etl.py`:
 
 ```python
-class TestNormalizeOldFormat:
+class TestNormalizeV1Format:
     @pytest.fixture
-    def old_df(self, spark):
+    def v1_df(self, spark):
         data = [
             ("2025/11/17 20:40:06", "0.12", "9.43", "Martin 70-71-150"),
             ("2025/11/17 20:35:51", "0.10", "10.31", "Corredoira 220-221-300"),
@@ -119,49 +119,49 @@ class TestNormalizeOldFormat:
         ]
         return spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
 
-    def test_extracts_athlete_name(self, old_df):
-        from src.orchestration.flows.sprint_trials.etl import _normalize_old_format
-        result = _normalize_old_format(old_df)
+    def test_extracts_athlete_name(self, v1_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
+        result = _normalize_v1_format(v1_df)
         martin = result.filter("athlete_name = 'Martin'").first()
         assert martin is not None
 
-    def test_extracts_distances(self, old_df):
-        from src.orchestration.flows.sprint_trials.etl import _normalize_old_format
-        result = _normalize_old_format(old_df)
+    def test_extracts_distances(self, v1_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
+        result = _normalize_v1_format(v1_df)
         row = result.filter("athlete_name = 'Corredoira'").first()
         assert row["start_distance"] == 220
         assert row["split_distance"] == 221
         assert row["end_distance"] == 300
 
-    def test_test_name_carrera_lanzada_when_start_gt_one(self, old_df):
-        from src.orchestration.flows.sprint_trials.etl import _normalize_old_format
-        result = _normalize_old_format(old_df)
+    def test_test_name_carrera_lanzada_when_start_gt_one(self, v1_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
+        result = _normalize_v1_format(v1_df)
         row = result.filter("athlete_name = 'Martin'").first()
         assert row["test_name"] == "carrera lanzada"
 
-    def test_test_name_carrera_when_start_lte_one(self, old_df):
-        from src.orchestration.flows.sprint_trials.etl import _normalize_old_format
-        result = _normalize_old_format(old_df)
+    def test_test_name_carrera_when_start_lte_one(self, v1_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
+        result = _normalize_v1_format(v1_df)
         row = result.filter("athlete_name = 'Saray'").first()
         assert row["test_name"] == "carrera"
 
     def test_handles_multi_word_athlete_name(self, spark):
-        from src.orchestration.flows.sprint_trials.etl import _normalize_old_format
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
         data = [("2025/11/17", "0.12", "9.43", "Jose Maria 0-30-60")]
         df = spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
-        result = _normalize_old_format(df)
+        result = _normalize_v1_format(df)
         assert result.first()["athlete_name"] == "Jose Maria"
 
     def test_handles_extra_whitespace_in_comment(self, spark):
-        from src.orchestration.flows.sprint_trials.etl import _normalize_old_format
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
         data = [("2025/11/17", "0.12", "9.43", "Martin  70-71-150")]
         df = spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
-        result = _normalize_old_format(df)
+        result = _normalize_v1_format(df)
         assert result.first()["athlete_name"] == "Martin"
 
-    def test_output_columns(self, old_df):
-        from src.orchestration.flows.sprint_trials.etl import _normalize_old_format
-        result = _normalize_old_format(old_df)
+    def test_output_columns(self, v1_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
+        result = _normalize_v1_format(v1_df)
         expected = {"Date", "Split", "Finish", "athlete_name", "test_name",
                     "start_distance", "split_distance", "end_distance"}
         assert set(result.columns) == expected
@@ -170,31 +170,30 @@ class TestNormalizeOldFormat:
 - [ ] **Step 2: Run tests to verify they fail**
 
 ```
-uv run pytest tests/test_sprint_trials_etl.py::TestNormalizeOldFormat -v
+uv run pytest tests/test_sprint_trials_etl.py::TestNormalizeV1Format -v
 ```
 
-Expected: FAIL — `_normalize_old_format` not found.
+Expected: FAIL — `_normalize_v1_format` not found.
 
-- [ ] **Step 3: Add `_normalize_old_format` to `etl.py`**
+- [ ] **Step 3: Add `_normalize_v1_format` to `etl.py`**
 
 Add after the imports block (before `ALL_LAYERS`):
 
 ```python
-_OLD_COMMENT_PATTERN = r"^(.+?)[ \t]+([0-9]+)-([0-9]+)-([0-9]+)$"
+_V1_COMMENT_PATTERN = r"^(.+?)[ \t]+([0-9]+)-([0-9]+)-([0-9]+)$"
 
 
-def _normalize_old_format(df):
-    """Parse Comment field into athlete_name, distances, and test_name."""
+def _normalize_v1_format(df):
     df = (
         df
         .withColumn("athlete_name",
-                    sf.regexp_extract("Comment", _OLD_COMMENT_PATTERN, 1))
+                    sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 1))
         .withColumn("start_distance",
-                    sf.regexp_extract("Comment", _OLD_COMMENT_PATTERN, 2).cast("integer"))
+                    sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 2).cast("integer"))
         .withColumn("split_distance",
-                    sf.regexp_extract("Comment", _OLD_COMMENT_PATTERN, 3).cast("integer"))
+                    sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 3).cast("integer"))
         .withColumn("end_distance",
-                    sf.regexp_extract("Comment", _OLD_COMMENT_PATTERN, 4).cast("integer"))
+                    sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 4).cast("integer"))
         .withColumn(
             "test_name",
             sf.when(sf.col("start_distance") > 1, sf.lit("carrera lanzada"))
@@ -211,7 +210,7 @@ def _normalize_old_format(df):
 - [ ] **Step 4: Run tests to verify they pass**
 
 ```
-uv run pytest tests/test_sprint_trials_etl.py::TestNormalizeOldFormat -v
+uv run pytest tests/test_sprint_trials_etl.py::TestNormalizeV1Format -v
 ```
 
 Expected: all PASS
@@ -220,27 +219,27 @@ Expected: all PASS
 
 ```bash
 git add src/orchestration/flows/sprint_trials/etl.py tests/test_sprint_trials_etl.py
-git commit -m "feat(sprint-trials): add _normalize_old_format helper with test_name derivation"
+git commit -m "feat(sprint-trials): add _normalize_v1_format helper with test_name derivation"
 ```
 
 ---
 
-### Task 3: Add `_normalize_new_format` to `etl.py`
+### Task 3: Add `_normalize_v2_format` to `etl.py`
 
 **Files:**
 - Modify: `src/orchestration/flows/sprint_trials/etl.py`
 - Test: `tests/test_sprint_trials_etl.py`
 
-New-format rows: normalize `Test` name (fix typo), assign distances from `TABLA_DISTANCE_MAP`, warn on unmatched tests. Produces the same columns as `_normalize_old_format`.
+v2-format rows: normalize `Test` name (fix typo), assign distances from `TABLA_DISTANCE_MAP`, warn on unmatched tests. Produces the same columns as `_normalize_v1_format`.
 
 - [ ] **Step 1: Write the failing tests**
 
-Add a new class `TestNormalizeNewFormat` in `tests/test_sprint_trials_etl.py`:
+Add a new class `TestNormalizeV2Format` in `tests/test_sprint_trials_etl.py`:
 
 ```python
-class TestNormalizeNewFormat:
+class TestNormalizeV2Format:
     @pytest.fixture
-    def new_df(self, spark):
+    def v2_df(self, spark):
         data = [
             ("Ari", "Carrera tabla standard",   "2026/04/17 20:23:05", "1.39", "2.82", ""),
             ("Ari", "Carrera tabla +2 apoyos",  "2026/04/17 20:51:15", "1.34", "2.78", ""),
@@ -250,52 +249,52 @@ class TestNormalizeNewFormat:
             data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
         )
 
-    def test_athlete_name_from_athlete_column(self, new_df):
-        from src.orchestration.flows.sprint_trials.etl import _normalize_new_format
-        result = _normalize_new_format(new_df, {"tabla": (-20, -10, 0)}, lambda _: None)
+    def test_athlete_name_from_athlete_column(self, v2_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
+        result = _normalize_v2_format(v2_df, {"tabla": (-20, -10, 0)}, lambda _: None)
         assert all(r["athlete_name"] == "Ari" for r in result.collect())
 
-    def test_carre_tabla_typo_fixed(self, new_df):
-        from src.orchestration.flows.sprint_trials.etl import _normalize_new_format
-        result = _normalize_new_format(new_df, {"tabla": (-20, -10, 0)}, lambda _: None)
+    def test_carre_tabla_typo_fixed(self, v2_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
+        result = _normalize_v2_format(v2_df, {"tabla": (-20, -10, 0)}, lambda _: None)
         test_names = {r["test_name"] for r in result.collect()}
         assert "Carre tabla -2 apoyos" not in test_names
         assert "Carrera tabla -2 apoyos" in test_names
 
-    def test_tabla_distances_applied(self, new_df):
-        from src.orchestration.flows.sprint_trials.etl import _normalize_new_format
-        result = _normalize_new_format(new_df, {"tabla": (-20, -10, 0)}, lambda _: None)
+    def test_tabla_distances_applied(self, v2_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
+        result = _normalize_v2_format(v2_df, {"tabla": (-20, -10, 0)}, lambda _: None)
         for row in result.collect():
             assert row["start_distance"] == -20
             assert row["split_distance"] == -10
             assert row["end_distance"] == 0
 
     def test_unknown_test_sets_null_distances(self, spark):
-        from src.orchestration.flows.sprint_trials.etl import _normalize_new_format
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
         data = [("Ari", "Unknown Test", "2026/04/17", "1.39", "2.82", "")]
         df = spark.createDataFrame(
             data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
         )
-        result = _normalize_new_format(df, {"tabla": (-20, -10, 0)}, lambda _: None)
+        result = _normalize_v2_format(df, {"tabla": (-20, -10, 0)}, lambda _: None)
         row = result.first()
         assert row["start_distance"] is None
         assert row["split_distance"] is None
         assert row["end_distance"] is None
 
     def test_unknown_test_emits_warning(self, spark):
-        from src.orchestration.flows.sprint_trials.etl import _normalize_new_format
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
         data = [("Ari", "Unknown Test", "2026/04/17", "1.39", "2.82", "")]
         df = spark.createDataFrame(
             data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
         )
         warnings: list[str] = []
-        _normalize_new_format(df, {"tabla": (-20, -10, 0)}, warnings.append)
+        _normalize_v2_format(df, {"tabla": (-20, -10, 0)}, warnings.append)
         assert len(warnings) == 1
         assert "Unknown Test" in warnings[0]
 
-    def test_output_columns(self, new_df):
-        from src.orchestration.flows.sprint_trials.etl import _normalize_new_format
-        result = _normalize_new_format(new_df, {"tabla": (-20, -10, 0)}, lambda _: None)
+    def test_output_columns(self, v2_df):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
+        result = _normalize_v2_format(v2_df, {"tabla": (-20, -10, 0)}, lambda _: None)
         expected = {"Date", "Split", "Finish", "athlete_name", "test_name",
                     "start_distance", "split_distance", "end_distance"}
         assert set(result.columns) == expected
@@ -304,17 +303,17 @@ class TestNormalizeNewFormat:
 - [ ] **Step 2: Run tests to verify they fail**
 
 ```
-uv run pytest tests/test_sprint_trials_etl.py::TestNormalizeNewFormat -v
+uv run pytest tests/test_sprint_trials_etl.py::TestNormalizeV2Format -v
 ```
 
-Expected: FAIL — `_normalize_new_format` not found.
+Expected: FAIL — `_normalize_v2_format` not found.
 
-- [ ] **Step 3: Add `_normalize_new_format` to `etl.py`**
+- [ ] **Step 3: Add `_normalize_v2_format` to `etl.py`**
 
-Add immediately after `_normalize_old_format`:
+Add immediately after `_normalize_v1_format`:
 
 ```python
-def _normalize_new_format(df, distance_map, warn_fn):
+def _normalize_v2_format(df, distance_map, warn_fn):
     """Normalize Test name and assign distances from distance_map. Warn on unmatched tests."""
     df = df.withColumn(
         "test_name",
@@ -358,7 +357,7 @@ def _normalize_new_format(df, distance_map, warn_fn):
 - [ ] **Step 4: Run tests to verify they pass**
 
 ```
-uv run pytest tests/test_sprint_trials_etl.py::TestNormalizeNewFormat -v
+uv run pytest tests/test_sprint_trials_etl.py::TestNormalizeV2Format -v
 ```
 
 Expected: all PASS
@@ -367,7 +366,7 @@ Expected: all PASS
 
 ```bash
 git add src/orchestration/flows/sprint_trials/etl.py tests/test_sprint_trials_etl.py
-git commit -m "feat(sprint-trials): add _normalize_new_format with TABLA_DISTANCE_MAP and typo fix"
+git commit -m "feat(sprint-trials): add _normalize_v2_format with TABLA_DISTANCE_MAP and typo fix"
 ```
 
 ---
@@ -387,28 +386,22 @@ Add a new class `TestReadBronze` in `tests/test_sprint_trials_etl.py`:
 ```python
 class TestReadBronze:
     def test_mixed_format_partition_preserves_all_columns(self, tmp_path, spark):
-        """Both Athlete (new) and Comment (old) columns survive a mixed-format partition."""
+        """Both Athlete (v2) and Comment (v1) columns survive a mixed-format partition."""
         import csv
         partition = tmp_path / "sprint_trials" / "partition=20260418"
         partition.mkdir(parents=True)
 
-        old_file = partition / "old.csv"
-        with open(old_file, "w", newline="") as f:
+        v1_file = partition / "v1.csv"
+        with open(v1_file, "w", newline="") as f:
             writer = csv.writer(f)
             writer.writerow(["Date", "Split", "Finish", "Comment"])
             writer.writerow(["2025/11/17 20:40:06", "0.12", "9.43", "Martin 70-71-150"])
 
-        new_file = partition / "new.csv"
-        with open(new_file, "w", newline="") as f:
+        v2_file = partition / "v2.csv"
+        with open(v2_file, "w", newline="") as f:
             writer = csv.writer(f)
             writer.writerow(["Athlete", "Test", "Date", "Split", "Finish", "Comment"])
             writer.writerow(["Ari", "Carrera tabla standard", "2026/04/17", "1.39", "2.82", ""])
-
-        import yaml, os
-        config_path = tmp_path / "config.yaml"
-        config_path.write_text(
-            f"paths:\n  bronze: {str(tmp_path).replace(chr(92), '/')}\n"
-        )
 
         from src.orchestration.flows.sprint_trials import etl as etl_mod
         original_bronze_dir = etl_mod._bronze_dir
@@ -432,7 +425,7 @@ class TestReadBronze:
 uv run pytest tests/test_sprint_trials_etl.py::TestReadBronze -v
 ```
 
-Expected: FAIL — old-format rows lose columns or new-format rows lose columns.
+Expected: FAIL — v1-format rows lose columns or v2-format rows lose columns.
 
 - [ ] **Step 3: Update `_read_bronze` in `etl.py`**
 
@@ -515,12 +508,12 @@ Add a new class `TestSprintTrialsSilverIntegration` in `tests/test_sprint_trials
 
 ```python
 class TestSprintTrialsSilverIntegration:
-    def test_unified_schema_from_old_format(self, spark):
-        from src.orchestration.flows.sprint_trials.etl import _normalize_old_format
+    def test_unified_schema_from_v1_format(self, spark):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
         from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
         data = [("2025/11/17 20:40:06", "0.12", "9.43", "Martin 70-71-150")]
         df = spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
-        normalized = _normalize_old_format(df)
+        normalized = _normalize_v1_format(df)
         cast_step = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"][0]
         result = cast_step.run(normalized, "sprint_trials")
         assert result.schema["split_time"].dataType.simpleString() == "double"
@@ -528,14 +521,14 @@ class TestSprintTrialsSilverIntegration:
         assert "athlete_name" in result.columns
         assert "test_name" in result.columns
 
-    def test_unified_schema_from_new_format(self, spark):
-        from src.orchestration.flows.sprint_trials.etl import _normalize_new_format
+    def test_unified_schema_from_v2_format(self, spark):
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
         from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS, TABLA_DISTANCE_MAP
         data = [("Ari", "Carrera tabla standard", "2026/04/17 20:23:05", "1.39", "2.82", "")]
         df = spark.createDataFrame(
             data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
         )
-        normalized = _normalize_new_format(df, TABLA_DISTANCE_MAP, lambda _: None)
+        normalized = _normalize_v2_format(df, TABLA_DISTANCE_MAP, lambda _: None)
         cast_step = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"][0]
         result = cast_step.run(normalized, "sprint_trials")
         assert result.schema["split_time"].dataType.simpleString() == "double"
@@ -545,17 +538,17 @@ class TestSprintTrialsSilverIntegration:
 
     def test_mixed_format_union_produces_all_rows(self, spark):
         from src.orchestration.flows.sprint_trials.etl import (
-            _normalize_old_format, _normalize_new_format,
+            _normalize_v1_format, _normalize_v2_format,
         )
         from src.orchestration.flows.sprint_trials.queries import TABLA_DISTANCE_MAP
-        old_data = [("2025/11/17", "0.12", "9.43", "Martin 70-71-150")]
-        new_data = [("Ari", "Carrera tabla standard", "2026/04/17", "1.39", "2.82", "")]
-        old_df = spark.createDataFrame(old_data, ["Date", "Split", "Finish", "Comment"])
-        new_df = spark.createDataFrame(
-            new_data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
+        v1_data = [("2025/11/17", "0.12", "9.43", "Martin 70-71-150")]
+        v2_data = [("Ari", "Carrera tabla standard", "2026/04/17", "1.39", "2.82", "")]
+        v1_df = spark.createDataFrame(v1_data, ["Date", "Split", "Finish", "Comment"])
+        v2_df = spark.createDataFrame(
+            v2_data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
         )
-        combined = _normalize_old_format(old_df).unionByName(
-            _normalize_new_format(new_df, TABLA_DISTANCE_MAP, lambda _: None)
+        combined = _normalize_v1_format(v1_df).unionByName(
+            _normalize_v2_format(v2_df, TABLA_DISTANCE_MAP, lambda _: None)
         )
         assert combined.count() == 2
         athletes = {r["athlete_name"] for r in combined.collect()}
@@ -594,12 +587,12 @@ def _sprint_trials_silver(date: Optional[str] = None) -> Any:
         return df
 
     if "Athlete" not in df.columns:
-        normalized = _normalize_old_format(df)
+        normalized = _normalize_v1_format(df)
     else:
-        old_df = df.filter(sf.col("Athlete").isNull())
-        new_df = df.filter(sf.col("Athlete").isNotNull())
-        normalized = _normalize_old_format(old_df).unionByName(
-            _normalize_new_format(new_df, TABLA_DISTANCE_MAP, logger.warning)
+        v1_df = df.filter(sf.col("Athlete").isNull())
+        v2_df = df.filter(sf.col("Athlete").isNotNull())
+        normalized = _normalize_v1_format(v1_df).unionByName(
+            _normalize_v2_format(v2_df, TABLA_DISTANCE_MAP, logger.warning)
         )
 
     for step in silver_steps:
@@ -621,7 +614,7 @@ def _sprint_trials_silver(date: Optional[str] = None) -> Any:
 
 ```bash
 git add src/orchestration/flows/sprint_trials/etl.py
-git commit -m "feat(sprint-trials): update silver to detect and merge old/new CSV formats"
+git commit -m "feat(sprint-trials): update silver to detect and merge v1/v2 CSV formats"
 ```
 
 ---
@@ -631,7 +624,7 @@ git commit -m "feat(sprint-trials): update silver to detect and merge old/new CS
 **Files:**
 - Modify: `tests/test_sprint_trials_etl.py`
 
-The existing `TestSprintTrialsSilverSteps` tests that called `silver_steps[1]` (the old `DeriveStep`) now fail because silver has only one step. Replace them with tests against `_normalize_old_format`.
+The existing `TestSprintTrialsSilverSteps` tests that called `silver_steps[1]` (the old `DeriveStep`) now fail because silver has only one step. Replace them with tests against `_normalize_v1_format`.
 
 - [ ] **Step 1: Run the full test suite to see which tests fail**
 
@@ -654,10 +647,10 @@ Update `test_cast_step_preserves_other_columns` to reflect the new normalized sc
 ```python
 def test_cast_step_preserves_other_columns(self, spark):
     from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
-    from src.orchestration.flows.sprint_trials.etl import _normalize_old_format
+    from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
     data = [("2025/11/17 20:40:06", "0.12", "9.43", "Martin 70-71-150")]
     raw = spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
-    normalized = _normalize_old_format(raw)
+    normalized = _normalize_v1_format(raw)
     result = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"][0].run(normalized, "sprint_trials")
     assert "Date" in result.columns
     assert "athlete_name" in result.columns
@@ -670,8 +663,8 @@ Also update `test_cast_step_converts_split_and_finish_to_double` to use the norm
 ```python
 def test_cast_step_converts_split_and_finish_to_double(self, spark, sample_bronze_df):
     from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
-    from src.orchestration.flows.sprint_trials.etl import _normalize_old_format
-    normalized = _normalize_old_format(sample_bronze_df)
+    from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
+    normalized = _normalize_v1_format(sample_bronze_df)
     cast_step = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"][0]
     result = cast_step.run(normalized, "sprint_trials")
     assert result.schema["split_time"].dataType.simpleString() == "double"
@@ -700,5 +693,5 @@ Expected: all PASS
 
 ```bash
 git add tests/test_sprint_trials_etl.py
-git commit -m "test(sprint-trials): update tests after DeriveStep removal and format merge"
+git commit -m "test(sprint-trials): update tests after DeriveStep removal and v1/v2 format merge"
 ```

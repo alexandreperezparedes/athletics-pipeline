@@ -62,9 +62,12 @@ class TestSprintTrialsSilverSteps:
         assert len(silver_steps) == 1
         assert isinstance(silver_steps[0], CastStep)
 
-    def test_gold_steps_list_is_empty(self):
+    def test_gold_steps_has_one_derive_step(self):
         from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
-        assert SPRINT_TRIALS_STEPS["sprint_trials"]["gold"] == []
+        from src.etl.steps import DeriveStep
+        gold_steps = SPRINT_TRIALS_STEPS["sprint_trials"]["gold"]
+        assert len(gold_steps) == 1
+        assert isinstance(gold_steps[0], DeriveStep)
 
 
 class TestNormalizeV1Format:
@@ -288,3 +291,93 @@ class TestReadBronze:
             assert v2_row["Test"] == "Carrera tabla standard", f"V2 Test should be 'Carrera tabla standard', got {v2_row['Test']}"
         finally:
             etl_mod._bronze_dir = original_bronze_dir
+
+
+class TestSprintTrialsGoldMetrics:
+    @pytest.fixture
+    def silver_df(self, spark):
+        data = [
+            # standing start: carrera, 0→30→60 m, split=4.0s finish=7.0s
+            ("2025/11/17 20:40:06", 4.0,  7.0,  "Martin",  "carrera",               0,   30,  60),
+            # flying start: tabla, -20→-10→0 m, split=1.39s finish=2.82s
+            ("2026/04/17 20:23:05", 1.39, 2.82, "Ari",     "Carrera tabla standard", -20, -10,   0),
+            # null distances: unrecognised test
+            ("2026/04/17 20:30:00", 1.5,  3.0,  "Unknown", "Unknown Test",          None, None, None),
+        ]
+        return spark.createDataFrame(
+            data,
+            ["Date", "split_time", "finish_time", "athlete_name", "test_name",
+             "start_distance", "split_distance", "end_distance"],
+        )
+
+    @pytest.fixture
+    def gold_df(self, silver_df):
+        from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
+        gold_step = SPRINT_TRIALS_STEPS["sprint_trials"]["gold"][0]
+        return gold_step.run(silver_df, "sprint_trials")
+
+    def test_all_derived_columns_present(self, gold_df):
+        expected = {
+            "second_split_time", "first_segment_distance", "second_segment_distance",
+            "total_distance", "velocity_split", "velocity_finish", "velocity_average",
+            "acceleration", "split_ratio", "velocity_gain", "velocity_gain_pct",
+        }
+        assert expected.issubset(set(gold_df.columns))
+
+    def test_standing_start_time_and_distance(self, gold_df):
+        from pytest import approx
+        row = gold_df.filter("athlete_name = 'Martin'").first()
+        assert row["second_split_time"] == approx(3.0)
+        assert row["first_segment_distance"] == 30
+        assert row["second_segment_distance"] == 30
+        assert row["total_distance"] == 60
+
+    def test_standing_start_velocities(self, gold_df):
+        from pytest import approx
+        row = gold_df.filter("athlete_name = 'Martin'").first()
+        # first: 30m / 4.0s = 7.5, second: 30m / 3.0s = 10.0, avg: 60m / 7.0s
+        assert row["velocity_split"]   == approx(7.5,          rel=1e-3)
+        assert row["velocity_finish"]  == approx(10.0,         rel=1e-3)
+        assert row["velocity_average"] == approx(60.0 / 7.0,  rel=1e-3)
+
+    def test_standing_start_acceleration_and_pacing(self, gold_df):
+        from pytest import approx
+        row = gold_df.filter("athlete_name = 'Martin'").first()
+        # acceleration: (10.0 - 7.5) / (7.0 / 2) = 2.5 / 3.5
+        assert row["acceleration"]     == approx(2.5 / 3.5,   rel=1e-3)
+        assert row["split_ratio"]      == approx(4.0 / 7.0,   rel=1e-3)
+        assert row["velocity_gain"]    == approx(2.5,          rel=1e-3)
+        assert row["velocity_gain_pct"] == approx(2.5 / 7.5 * 100, rel=1e-3)
+
+    def test_flying_start_time_and_distance(self, gold_df):
+        from pytest import approx
+        row = gold_df.filter("athlete_name = 'Ari'").first()
+        assert row["second_split_time"]       == approx(1.43,  rel=1e-3)  # 2.82 - 1.39
+        assert row["first_segment_distance"]  == 10
+        assert row["second_segment_distance"] == 10
+        assert row["total_distance"]          == 20
+
+    def test_flying_start_velocities(self, gold_df):
+        from pytest import approx
+        row = gold_df.filter("athlete_name = 'Ari'").first()
+        assert row["velocity_split"]   == approx(10.0 / 1.39,  rel=1e-3)
+        assert row["velocity_finish"]  == approx(10.0 / 1.43,  rel=1e-3)
+        assert row["velocity_average"] == approx(20.0 / 2.82,  rel=1e-3)
+
+    def test_flying_start_negative_acceleration(self, gold_df):
+        from pytest import approx
+        row = gold_df.filter("athlete_name = 'Ari'").first()
+        v_split  = 10.0 / 1.39
+        v_finish = 10.0 / 1.43
+        assert row["acceleration"] == approx((v_finish - v_split) / (2.82 / 2), rel=1e-3)
+        assert row["acceleration"] < 0  # athlete is decelerating in measured zone
+
+    def test_null_distances_propagate_nulls(self, gold_df):
+        row = gold_df.filter("athlete_name = 'Unknown'").first()
+        for column_name in ("first_segment_distance", "second_segment_distance", "total_distance",
+                            "velocity_split", "velocity_finish", "velocity_average",
+                            "acceleration", "velocity_gain", "velocity_gain_pct"):
+            assert row[column_name] is None, f"Expected {column_name} to be null for unknown test"
+        # time-only columns still work
+        assert row["second_split_time"] == 1.5
+        assert row["split_ratio"]       == 0.5
