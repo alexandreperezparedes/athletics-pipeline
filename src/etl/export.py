@@ -7,7 +7,7 @@ from pyspark.sql import DataFrame
 from loguru import logger
 from ..utils.io import load_config, ensure_dir
 from ..utils.config import config
-from ..connectors.sinks import CSVSink, ExcelSink, JSONSink, DeltaSink
+from ..connectors.sinks import CSVSink, ExcelSink, JSONSink
 
 
 class DataExporter:
@@ -29,16 +29,6 @@ class DataExporter:
         """Export Spark DataFrame to Excel in Gold layer."""
         return ExcelSink().run(df, os.path.join(self.gold_path, filename))
 
-    def export_to_delta(
-        self,
-        df: DataFrame,
-        filename: str,
-        mode: str = "overwrite",
-        partition_by: list | str | None = None,
-    ) -> str:
-        """Export Spark DataFrame as a Delta Lake table in the Gold layer."""
-        return DeltaSink().run(df, os.path.join(self.gold_path, filename), mode=mode, partition_by=partition_by)
-
     def export_to_json(self, df: DataFrame, filename: str) -> str:
         """Export Spark DataFrame to JSON in Gold layer."""
         return JSONSink().run(df, os.path.join(self.gold_path, filename))
@@ -47,12 +37,12 @@ class DataExporter:
 def export_data(df: DataFrame, filename: str, formats: List[str] = None) -> Dict[str, str]:
     """
     Main export function - export from Gold layer.
-    
+
     Args:
         df: Spark DataFrame to export from Gold
         filename: Base filename
-        formats: List of formats ('csv', 'json')
-        
+        formats: List of formats ('csv', 'excel', 'json')
+
     Returns:
         Dictionary mapping format to filepath
     """
@@ -70,8 +60,6 @@ def export_data(df: DataFrame, filename: str, formats: List[str] = None) -> Dict
             exported['excel'] = exporter.export_to_excel(df, filename)
         elif fmt == 'json':
             exported['json'] = exporter.export_to_json(df, filename)
-        elif fmt == 'delta':
-            exported['delta'] = exporter.export_to_delta(df, filename)
         else:
             logger.warning(f"Unknown format: {fmt}")
     

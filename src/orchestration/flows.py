@@ -11,7 +11,7 @@ Usage
     uv run python -m src.orchestration.flows run     --entity athletes
     uv run python -m src.orchestration.flows prefect --entity athletes
     uv run python -m src.orchestration.flows adr
-    uv run python -m src.orchestration.flows adr --collections entrenamientos progresos
+    uv run python -m src.orchestration.flows adr --collections training_sessions progress
 """
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ try:
     from ..etl.validate import validate_data
     from ..etl.transform import transform_data
     from ..etl.export import export_data
+    from ..connectors.sinks.delta import DeltaSink
 except Exception:
     from src.orchestration.builder import PREFECT_AVAILABLE, PREFECT_VERSION  # type: ignore
     from src.orchestration.athletics_etl import etl_flow  # type: ignore
@@ -34,13 +35,14 @@ except Exception:
     from src.etl.validate import validate_data  # type: ignore
     from src.etl.transform import transform_data  # type: ignore
     from src.etl.export import export_data  # type: ignore
+    from src.connectors.sinks.delta import DeltaSink  # type: ignore
 
 
-def _run_pipeline(entity: str, source: Optional[str] = None, export_name: Optional[str] = None) -> Dict[str, Any]:
+def _run_pipeline(entity: str, source: Optional[str] = None, export_name: Optional[str] = None, export: bool = False) -> Dict[str, Any]:
     """Run the ETL pipeline sequentially (ingest -> validate -> transform -> export).
 
-    Plain Python runner used by the ``run`` CLI subcommand. Writes the Bronze
-    layer via ``ingest_data`` — use ``etl_flow`` for the Bronze-free path.
+    Writes Silver and Gold layers as Delta named tables.
+    Flat-file export (CSV/Excel/JSON) only runs when export=True.
     """
     print(f"Running pipeline for entity={entity} source={source}")
 
@@ -48,13 +50,19 @@ def _run_pipeline(entity: str, source: Optional[str] = None, export_name: Option
         source = f"data/sample/{entity}_sample.csv"
 
     df_bronze = ingest_data(source, entity)
+
     df_silver, validation_report = validate_data(df_bronze, entity)
+    sink = DeltaSink()
+    sink.run(df_silver, table=f"silver.{entity}")
+
     df_gold = transform_data(df_silver, entity)
+    sink.run(df_gold, table=f"gold.{entity}")
 
-    if export_name is None:
-        export_name = f"{entity}_final"
-
-    exported = export_data(df_gold, export_name)
+    exported = {}
+    if export:
+        if export_name is None:
+            export_name = f"{entity}_final"
+        exported = export_data(df_gold, export_name)
 
     return {
         "entity": entity,
@@ -72,6 +80,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     run_parser.add_argument("--entity", default="athletes")
     run_parser.add_argument("--source", default=None)
     run_parser.add_argument("--export-name", default=None)
+    run_parser.add_argument("--export", action="store_true", default=False,
+                            help="Export Gold layer to CSV/Excel/JSON after writing Delta tables.")
 
     pref_parser = sub.add_parser("prefect", help="Run athletics_etl flow via Prefect (if installed)")
     pref_parser.add_argument("--entity", default="athletes")
@@ -80,9 +90,13 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     adr_parser = sub.add_parser("adr", help="Extract raw ADR (Firebase) data to Bronze layer")
     adr_parser.add_argument("--collections", nargs="+", default=None,
-                            help="Firestore collections to fetch (default: entrenamientos progresos perfiles)")
+                            help="Collections to fetch (default: training_sessions progress velocity_profiles)")
     adr_parser.add_argument("--user", default=None, help="ADR user (overrides adr_user env var)")
     adr_parser.add_argument("--password", default=None, help="ADR password (overrides adr_password env var)")
+    adr_parser.add_argument(
+        "--export", action="store_true", default=False,
+        help="Export Gold layer to JSON files after writing Delta tables.",
+    )
 
     args = parser.parse_args(argv)
 
@@ -95,8 +109,19 @@ def main(argv: Optional[list[str]] = None) -> int:
             collections=args.collections,
             user=args.user,
             password=args.password,
+            export=args.export,
         )
-        print("ADR bronze ingest complete:", {col: f"{df.count()} rows" for col, df in result.items()})
+        summary = {}
+        for col, layers in result.items():
+            summary[col] = {}
+            for layer, value in layers.items():
+                if value is None:
+                    summary[col][layer] = "skipped"
+                elif hasattr(value, "isEmpty"):
+                    summary[col][layer] = "skipped" if value.isEmpty() else f"{value.count()} rows"
+                else:
+                    summary[col][layer] = str(value)
+        print("ADR ingest complete:", summary)
         return 0
 
     if args.cmd == "prefect":
@@ -115,7 +140,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
     # Default: run directly (with Bronze-layer writes via ingest_data)
     print("Running pipeline directly (no Prefect orchestration)")
-    result = _run_pipeline(args.entity, args.source, args.export_name)
+    result = _run_pipeline(args.entity, args.source, args.export_name, export=args.export)
     print("Pipeline result:\n", result)
     return 0
 

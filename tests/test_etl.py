@@ -12,6 +12,7 @@ from src.etl.transform import DataTransformer
 from src.etl.validate import DataValidator
 from src.etl.ingest import DataIngestor
 from src.utils.config import config
+import pyspark.sql.functions as sf
 
 
 class TestDataTransformer:
@@ -42,16 +43,32 @@ class TestDataTransformer:
     def test_transform_adds_metadata(self):
         """Test that transformation adds Gold layer metadata."""
         spark = config.get_spark()
-        
+
         data = [('A001', 'test', 'user', 'm', 'Runner')]
         df = spark.createDataFrame(data, ['id', 'name', 'lastname', 'gender_short', 'profile'])
-        
+
         transformer = DataTransformer()
         result = transformer.transform_athletes(df)
-        
+
         assert '_layer' in result.columns
         assert '_transformed_at' in result.columns
         assert result.first()['_layer'] == 'gold'
+
+    def test_transform_data_does_not_write_csv(self):
+        """transform_data must not write any CSV files as a side-effect."""
+        import glob
+        from src.etl.transform import transform_data
+
+        spark = config.get_spark()
+        data = [('A001', 'test', 'user', 'f', 'Runner')]
+        df = spark.createDataFrame(data, ['id', 'name', 'lastname', 'gender_short', 'profile'])
+        df = df.withColumn('_layer', sf.lit('silver'))
+
+        files_before = set(glob.glob("data/gold/*.csv"))
+        transform_data(df, 'athletes')
+        files_after = set(glob.glob("data/gold/*.csv"))
+
+        assert files_before == files_after
 
 
 class TestDataValidator:
@@ -79,16 +96,31 @@ class TestDataValidator:
     def test_validate_adds_metadata(self):
         """Test that validation adds Silver layer metadata."""
         spark = config.get_spark()
-        
+
         data = [('A001', 'test', 'user', 'f')]
         df = spark.createDataFrame(data, ['id', 'name', 'lastname', 'gender_short'])
-        
+
         validator = DataValidator()
         result, report = validator.validate_athletes(df)
-        
+
         assert '_layer' in result.columns
         assert '_validated_at' in result.columns
         assert result.first()['_layer'] == 'silver'
+
+    def test_validate_data_does_not_write_csv(self):
+        """validate_data must not write any CSV files as a side-effect."""
+        import glob
+        from src.etl.validate import validate_data
+
+        spark = config.get_spark()
+        data = [('A001', 'test', 'user', 'f')]
+        df = spark.createDataFrame(data, ['id', 'name', 'lastname', 'gender_short'])
+
+        files_before = set(glob.glob("data/silver/*.csv"))
+        validate_data(df, 'athletes')
+        files_after = set(glob.glob("data/silver/*.csv"))
+
+        assert files_before == files_after
 
 
 class TestDataIngestor:
@@ -107,6 +139,69 @@ class TestDataIngestor:
         assert isinstance(result, DataFrame)
         assert result.count() > 0
         assert '_layer' in result.columns
+
+
+class TestDataExporter:
+    """Tests for DataExporter class."""
+
+    def test_export_to_delta_does_not_exist(self):
+        """Delta is no longer an export format — it is the pipeline's native storage."""
+        from src.etl.export import DataExporter
+        assert not hasattr(DataExporter, 'export_to_delta')
+
+
+class TestRunPipeline:
+    """Tests for the _run_pipeline orchestration function."""
+
+    def test_run_pipeline_writes_silver_delta_table(self):
+        """After running the pipeline, silver.<entity> Delta table must exist."""
+        from pathlib import Path
+        from src.orchestration.flows import _run_pipeline
+
+        source = str(Path(__file__).parent.parent / "data" / "sample" / "athletes_sample.csv")
+        _run_pipeline("athletes", source=source, export=False)
+
+        spark = config.get_spark()
+        assert spark.catalog.tableExists("silver.athletes")
+
+    def test_run_pipeline_writes_gold_delta_table(self):
+        """After running the pipeline, gold.<entity> Delta table must exist."""
+        from pathlib import Path
+        from src.orchestration.flows import _run_pipeline
+
+        source = str(Path(__file__).parent.parent / "data" / "sample" / "athletes_sample.csv")
+        _run_pipeline("athletes", source=source, export=False)
+
+        spark = config.get_spark()
+        assert spark.catalog.tableExists("gold.athletes")
+
+    def test_run_pipeline_does_not_export_by_default(self, monkeypatch):
+        """export=False (default) must not call export_data."""
+        from pathlib import Path
+        import src.orchestration.flows as flows_module
+        from src.orchestration.flows import _run_pipeline
+
+        export_calls = []
+        monkeypatch.setattr(flows_module, "export_data", lambda *a, **kw: export_calls.append(a) or {})
+
+        source = str(Path(__file__).parent.parent / "data" / "sample" / "athletes_sample.csv")
+        _run_pipeline("athletes", source=source, export=False)
+
+        assert export_calls == []
+
+    def test_run_pipeline_exports_when_requested(self, monkeypatch):
+        """export=True must call export_data exactly once."""
+        from pathlib import Path
+        import src.orchestration.flows as flows_module
+        from src.orchestration.flows import _run_pipeline
+
+        export_calls = []
+        monkeypatch.setattr(flows_module, "export_data", lambda *a, **kw: export_calls.append(a) or {})
+
+        source = str(Path(__file__).parent.parent / "data" / "sample" / "athletes_sample.csv")
+        _run_pipeline("athletes", source=source, export=True)
+
+        assert len(export_calls) == 1
 
 
 if __name__ == "__main__":
