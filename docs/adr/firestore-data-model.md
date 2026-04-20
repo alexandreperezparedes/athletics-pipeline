@@ -368,6 +368,52 @@ docRef.collection(name).get()
 
 ---
 
+## Pipeline Processing (athletics-pipeline)
+
+The `entrenamientos` Firestore collection is read once per pipeline run and split into **two separate medallion stacks** based on the `dispositivo` field. This avoids a wide NULL-filled table and keeps each schema clean.
+
+| Pipeline collection key | Filter | Silver table | Gold table |
+|---|---|---|---|
+| `encoder_sessions` | `dispositivo = 'encoder'` | `silver.adr_encoder_sessions` | `gold.adr_encoder_sessions` |
+| `jumping_sessions` | `dispositivo = 'jumping'` | `silver.adr_jumping_sessions` | `gold.adr_jumping_sessions` |
+
+### Encoder column mapping (Silver)
+
+| Index | Pipeline column | Type |
+|---|---|---|
+| 0 | `rep` | integer |
+| 1 | `set_number` | integer |
+| 2 | `vm` | double |
+| 3 | `vmp` | double |
+| 4 | `vmax` | double |
+| 5 | `rom` | double |
+| 6 | `one_rm` | double |
+| 7 | `power` | double |
+| 8 | `load` | double |
+| 9 | `exercise` | string |
+| 10 | `fatigue` | double |
+| 11 | `pct_1rm` | double |
+| 12 | `exercise_id` | string |
+
+### Jumping column mapping (Silver)
+
+| Index | Pipeline column | Type |
+|---|---|---|
+| 0 | `index` | integer |
+| 1 | `jump_type` | string |
+| 2 | `flight_time_ms` | double |
+| 3 | `height_cm` | double |
+| 4 | `contact_time_ms` | double |
+| 5 | `rsi` | double |
+| 6 | `box_height_cm` | double |
+| 7 | `load` | double |
+| 8 | `exercise` | string |
+| 9 | `exercise_id` | string |
+
+Configuration source: `src/orchestration/adr_queries.py` (`ENCODER_SESSIONS_QUERY`, `JUMPING_SESSIONS_QUERY`).
+
+---
+
 ## Device & Platform Notes
 
 - **Android permissions required:** INTERNET, BLUETOOTH, BLUETOOTH_ADMIN, BLUETOOTH_SCAN, BLUETOOTH_CONNECT, ACCESS_COARSE_LOCATION (≤API28), ACCESS_FINE_LOCATION (≤API30), ACCESS_NETWORK_STATE, WRITE_EXTERNAL_STORAGE.
