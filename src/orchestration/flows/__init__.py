@@ -3,8 +3,8 @@ CLI entry point for the athletics pipeline orchestration.
 
 Flow catalog
 ------------
-    athletics_etl   src/orchestration/athletics_etl.py
-    adr_etl      src/orchestration/adr_etl.py
+    athletics_etl   src/orchestration/flows/athletics_etl.py
+    adr_etl         src/orchestration/flows/adr/etl.py
 
 Usage
 -----
@@ -19,23 +19,23 @@ import argparse
 from typing import Dict, Any, Optional
 
 try:
-    from .builder import PREFECT_AVAILABLE, PREFECT_VERSION
+    from ..core.builder import PREFECT_AVAILABLE, PREFECT_VERSION
     from .athletics_etl import etl_flow
-    from .adr_etl import adr_etl_flow
-    from ..etl.ingest import ingest_data
-    from ..etl.validate import validate_data
-    from ..etl.transform import transform_data
-    from ..etl.export import export_data
-    from ..connectors.sinks.delta import DeltaSink
+    from .adr.etl import adr_etl_flow
+    from ...etl.ingest import ingest_data
+    from ...etl.validate import validate_data
+    from ...etl.transform import transform_data
+    from ...etl.export import export_data
+    from ...connectors.sinks.delta import DeltaSink
 except Exception:
-    from src.orchestration.builder import PREFECT_AVAILABLE, PREFECT_VERSION  # type: ignore
-    from src.orchestration.athletics_etl import etl_flow  # type: ignore
-    from src.orchestration.adr_etl import adr_etl_flow  # type: ignore
-    from src.etl.ingest import ingest_data  # type: ignore
-    from src.etl.validate import validate_data  # type: ignore
-    from src.etl.transform import transform_data  # type: ignore
-    from src.etl.export import export_data  # type: ignore
-    from src.connectors.sinks.delta import DeltaSink  # type: ignore
+    from src.orchestration.core.builder import PREFECT_AVAILABLE, PREFECT_VERSION  # type: ignore
+    from src.orchestration.flows.athletics_etl import etl_flow                    # type: ignore
+    from src.orchestration.flows.adr.etl import adr_etl_flow                      # type: ignore
+    from src.etl.ingest import ingest_data                                         # type: ignore
+    from src.etl.validate import validate_data                                     # type: ignore
+    from src.etl.transform import transform_data                                   # type: ignore
+    from src.etl.export import export_data                                         # type: ignore
+    from src.connectors.sinks.delta import DeltaSink                               # type: ignore
 
 
 def _run_pipeline(entity: str, source: Optional[str] = None, export_name: Optional[str] = None, export: bool = False) -> Dict[str, Any]:
@@ -51,7 +51,7 @@ def _run_pipeline(entity: str, source: Optional[str] = None, export_name: Option
 
     df_bronze = ingest_data(source, entity)
 
-    df_silver, validation_report = validate_data(df_bronze, entity)
+    df_silver = validate_data(df_bronze, entity)
     sink = DeltaSink()
     sink.run(df_silver, table=f"silver.{entity}")
 
@@ -67,12 +67,11 @@ def _run_pipeline(entity: str, source: Optional[str] = None, export_name: Option
     return {
         "entity": entity,
         "source": source,
-        "validation": validation_report,
         "exported": exported,
     }
 
 
-def main(argv: Optional[list[str]] = None) -> int:
+def main(argv: Optional[list] = None) -> int:
     parser = argparse.ArgumentParser(prog="flows")
     sub = parser.add_subparsers(dest="cmd", required=False)
 
@@ -89,14 +88,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     pref_parser.add_argument("--export-name", default=None)
 
     adr_parser = sub.add_parser("adr", help="Extract raw ADR (Firebase) data to Bronze layer")
-    adr_parser.add_argument("--collections", nargs="+", default=None,
-                            help="Collections to fetch (default: training_sessions progress velocity_profiles)")
-    adr_parser.add_argument("--user", default=None, help="ADR user (overrides adr_user env var)")
-    adr_parser.add_argument("--password", default=None, help="ADR password (overrides adr_password env var)")
-    adr_parser.add_argument(
-        "--export", action="store_true", default=False,
-        help="Export Gold layer to JSON files after writing Delta tables.",
-    )
+    adr_parser.add_argument("--collections", nargs="+", default=None)
+    adr_parser.add_argument("--user", default=None)
+    adr_parser.add_argument("--password", default=None)
+    adr_parser.add_argument("--export", action="store_true", default=False)
 
     args = parser.parse_args(argv)
 
@@ -138,7 +133,6 @@ def main(argv: Optional[list[str]] = None) -> int:
         )
         return 0
 
-    # Default: run directly (with Bronze-layer writes via ingest_data)
     print("Running pipeline directly (no Prefect orchestration)")
     result = _run_pipeline(args.entity, args.source, args.export_name, export=args.export)
     print("Pipeline result:\n", result)

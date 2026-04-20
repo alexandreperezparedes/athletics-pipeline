@@ -70,6 +70,17 @@ class TestDataTransformer:
 
         assert files_before == files_after
 
+    def test_transformer_run_method_returns_dataframe(self):
+        from pyspark.sql import DataFrame
+        spark = config.get_spark()
+        data = [('A001', 'juan', 'garcia', 'm', 'Jumper')]
+        df = spark.createDataFrame(data, ['id', 'name', 'lastname', 'gender_short', 'profile'])
+        transformer = DataTransformer()
+        result = transformer.run(df, 'athletes')
+        assert isinstance(result, DataFrame)
+        assert result.first()['_layer'] == 'gold'
+        assert result.first()['name'] == 'Juan'
+
 
 class TestDataValidator:
     """Tests for DataValidator class with PySpark."""
@@ -121,6 +132,25 @@ class TestDataValidator:
         files_after = set(glob.glob("data/silver/*.csv"))
 
         assert files_before == files_after
+
+    def test_validator_run_method_returns_dataframe(self):
+        from pyspark.sql import DataFrame
+        spark = config.get_spark()
+        data = [('A001', 'john', 'doe', 'm')]
+        df = spark.createDataFrame(data, ['id', 'name', 'lastname', 'gender_short'])
+        validator = DataValidator()
+        result = validator.run(df, 'athletes')
+        assert isinstance(result, DataFrame)
+        assert result.first()['_layer'] == 'silver'
+
+    def test_validate_data_returns_dataframe_not_tuple(self):
+        from src.etl.validate import validate_data
+        from pyspark.sql import DataFrame
+        spark = config.get_spark()
+        data = [('A001', 'john', 'doe', 'm')]
+        df = spark.createDataFrame(data, ['id', 'name', 'lastname', 'gender_short'])
+        result = validate_data(df, 'athletes')
+        assert isinstance(result, DataFrame)
 
 
 class TestDataIngestor:
