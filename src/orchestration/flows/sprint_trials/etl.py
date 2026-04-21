@@ -35,6 +35,7 @@ except Exception:
     from src.utils.io import load_config                                            # type: ignore
 
 _V1_COMMENT_PATTERN = r"^(.+?)[ \t]+([0-9]+)-([0-9]+)-([0-9]+)$"
+_TEST_DISTANCE_PATTERN = r"(-{0,2}[\d.]+)-(-{0,2}[\d.]+)-(-{0,2}[\d.]+)"
 
 
 def _normalize_v1_format(df):
@@ -43,11 +44,11 @@ def _normalize_v1_format(df):
         .withColumn("athlete_name",
                     sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 1))
         .withColumn("start_distance",
-                    sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 2).cast("integer"))
+                    sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 2).cast("double"))
         .withColumn("split_distance",
-                    sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 3).cast("integer"))
+                    sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 3).cast("double"))
         .withColumn("end_distance",
-                    sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 4).cast("integer"))
+                    sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 4).cast("double"))
         .withColumn(
             "test_name",
             sf.when(sf.col("start_distance") > 1, sf.lit("carrera lanzada"))
@@ -62,26 +63,36 @@ def _normalize_v1_format(df):
 
 
 def _normalize_v2_format(df, distance_map, warn_fn):
-    """Normalize Test name and assign distances from distance_map. Warn on unmatched tests."""
+    """Normalize Test name and assign distances. Embedded nn-nn-nn in test name
+    takes priority over distance_map lookup. Warn on unmatched tests."""
     df = df.withColumn(
         "test_name",
         sf.regexp_replace("Test", r"(?i)^Carre\s+tabla", "Carrera tabla"),
     ).withColumn("athlete_name", sf.col("Athlete"))
 
-    start_expr = sf.lit(None).cast("integer")
-    split_expr = sf.lit(None).cast("integer")
-    end_expr   = sf.lit(None).cast("integer")
+    raw1 = sf.regexp_extract(sf.col("test_name"), _TEST_DISTANCE_PATTERN, 1)
+    raw2 = sf.regexp_extract(sf.col("test_name"), _TEST_DISTANCE_PATTERN, 2)
+    raw3 = sf.regexp_extract(sf.col("test_name"), _TEST_DISTANCE_PATTERN, 3)
+    has_embedded = raw1 != sf.lit("")
+
+    embedded_start = sf.regexp_replace(raw1, "^--", "-").cast("double")
+    embedded_split = sf.regexp_replace(raw2, "^--", "-").cast("double")
+    embedded_end   = sf.regexp_replace(raw3, "^--", "-").cast("double")
+
+    map_start = sf.lit(None).cast("double")
+    map_split = sf.lit(None).cast("double")
+    map_end   = sf.lit(None).cast("double")
     for pattern, (start, split, end) in distance_map.items():
         cond = sf.lower(sf.col("test_name")).contains(pattern)
-        start_expr = sf.when(cond, sf.lit(start)).otherwise(start_expr)
-        split_expr = sf.when(cond, sf.lit(split)).otherwise(split_expr)
-        end_expr   = sf.when(cond, sf.lit(end)).otherwise(end_expr)
+        map_start = sf.when(cond, sf.lit(float(start))).otherwise(map_start)
+        map_split = sf.when(cond, sf.lit(float(split))).otherwise(map_split)
+        map_end   = sf.when(cond, sf.lit(float(end))).otherwise(map_end)
 
     df = (
         df
-        .withColumn("start_distance", start_expr)
-        .withColumn("split_distance", split_expr)
-        .withColumn("end_distance",   end_expr)
+        .withColumn("start_distance", sf.when(has_embedded, embedded_start).otherwise(map_start))
+        .withColumn("split_distance", sf.when(has_embedded, embedded_split).otherwise(map_split))
+        .withColumn("end_distance",   sf.when(has_embedded, embedded_end).otherwise(map_end))
     )
 
     unmatched = (

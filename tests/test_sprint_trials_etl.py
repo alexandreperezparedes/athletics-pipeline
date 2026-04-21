@@ -293,6 +293,54 @@ class TestReadBronze:
             etl_mod._bronze_dir = original_bronze_dir
 
 
+class TestNormalizeV2FormatEmbeddedDistances:
+    def _run(self, spark, test_name, distance_map=None):
+        if distance_map is None:
+            distance_map = {"tabla": (-20, -10, 0)}
+        data = [("Ari", test_name, "2026/04/21", "1.0", "2.0", "")]
+        df = spark.createDataFrame(
+            data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
+        )
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
+        return _normalize_v2_format(df, distance_map, lambda _: None).first()
+
+    def test_positive_integers_embedded(self, spark):
+        row = self._run(spark, "Carrera 0-30-60")
+        assert row["start_distance"] == 0.0
+        assert row["split_distance"] == 30.0
+        assert row["end_distance"] == 60.0
+
+    def test_float_and_negative_embedded(self, spark):
+        row = self._run(spark, "Carrera tabla standard -18.2--2-0")
+        assert abs(row["start_distance"] - (-18.2)) < 1e-6
+        assert row["split_distance"] == -2.0
+        assert row["end_distance"] == 0.0
+
+    def test_three_digit_numbers_embedded(self, spark):
+        row = self._run(spark, "Sprint --120--100-0")
+        assert row["start_distance"] == -120.0
+        assert row["split_distance"] == -100.0
+        assert row["end_distance"] == 0.0
+
+    def test_embedded_takes_priority_over_map(self, spark):
+        row = self._run(spark, "Carrera tabla 0-30-60")
+        assert row["start_distance"] == 0.0
+        assert row["split_distance"] == 30.0
+        assert row["end_distance"] == 60.0
+
+    def test_no_pattern_falls_back_to_map(self, spark):
+        row = self._run(spark, "Carrera tabla standard")
+        assert row["start_distance"] == -20.0
+        assert row["split_distance"] == -10.0
+        assert row["end_distance"] == 0.0
+
+    def test_unknown_test_still_null_when_no_pattern_and_no_map(self, spark):
+        row = self._run(spark, "Unknown Test", distance_map={})
+        assert row["start_distance"] is None
+        assert row["split_distance"] is None
+        assert row["end_distance"] is None
+
+
 class TestSprintTrialsGoldMetrics:
     @pytest.fixture
     def silver_df(self, spark):
