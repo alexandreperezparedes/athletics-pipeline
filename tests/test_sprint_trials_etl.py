@@ -18,49 +18,55 @@ def spark():
 @pytest.fixture(scope="module")
 def sample_bronze_df(spark):
     data = [
-        ("2025/11/17 20:40:06", "0.12", "9.43", "Martin 70-71-150"),
-        ("2025/11/17 20:37:58", "0.11", "8.85", "Juan 70-71-150"),
-        ("2025/11/17 20:35:51", "0.10", "10.31", "Corredoira 220-221-300"),
-        ("2025/11/17 20:35:51", "0.10", "10.31", "Corredoira 220-221-300"),  # duplicate
+        ("2025/11/17 20:40:06", "0.12", "9.43", "AthleteA 70-71-150"),
+        ("2025/11/17 20:37:58", "0.11", "8.85", "AthleteB 70-71-150"),
+        ("2025/11/17 20:35:51", "0.10", "10.31", "AthleteC 220-221-300"),
+        ("2025/11/17 20:35:51", "0.10", "10.31", "AthleteC 220-221-300"),  # duplicate
     ]
     return spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
 
 
 class TestSprintTrialsSilverSteps:
-    def test_cast_step_converts_split_and_finish_to_double(self, spark, sample_bronze_df):
+    def test_silver_steps_rename_and_cast(self, spark, sample_bronze_df):
         from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
         from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
         normalized = _normalize_v1_format(sample_bronze_df)
-        cast_step = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"][0]
-        result = cast_step.run(normalized, "sprint_trials")
+        result = normalized
+        for step in SPRINT_TRIALS_STEPS["sprint_trials"]["silver"]:
+            result = step.run(result, "sprint_trials")
         assert result.schema["split_time"].dataType.simpleString() == "double"
         assert result.schema["finish_time"].dataType.simpleString() == "double"
         assert "Split" not in result.columns
         assert "Finish" not in result.columns
+        assert "date" in result.columns
+        assert "Date" not in result.columns
 
-    def test_cast_step_preserves_other_columns(self, spark):
+    def test_silver_steps_preserve_other_columns(self, spark):
         from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
         from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
-        data = [("2025/11/17 20:40:06", "0.12", "9.43", "Martin 70-71-150")]
+        data = [("2025/11/17 20:40:06", "0.12", "9.43", "AthleteA 70-71-150")]
         raw = spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
         normalized = _normalize_v1_format(raw)
-        result = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"][0].run(normalized, "sprint_trials")
-        assert "Date" in result.columns
+        result = normalized
+        for step in SPRINT_TRIALS_STEPS["sprint_trials"]["silver"]:
+            result = step.run(result, "sprint_trials")
+        assert "date" in result.columns
         assert "athlete_name" in result.columns
         assert "test_name" in result.columns
         assert "start_distance" in result.columns
 
     def test_tabla_distance_map_has_tabla_key(self):
-        from src.orchestration.flows.sprint_trials.queries import TABLA_DISTANCE_MAP
-        assert "tabla" in TABLA_DISTANCE_MAP
-        assert TABLA_DISTANCE_MAP["tabla"] == (-20, -10, 0)
+        from src.orchestration.flows.sprint_trials.queries import DISTANCE_MAP
+        assert "tabla" in DISTANCE_MAP
+        assert DISTANCE_MAP["tabla"] == (-20, -10, 0)
 
-    def test_silver_steps_has_only_cast_step(self):
+    def test_silver_steps_structure(self):
         from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
-        from src.etl.steps import CastStep
+        from src.etl.steps import RenameStep, CastStep
         silver_steps = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"]
-        assert len(silver_steps) == 1
-        assert isinstance(silver_steps[0], CastStep)
+        assert len(silver_steps) == 2
+        assert isinstance(silver_steps[0], RenameStep)
+        assert isinstance(silver_steps[1], CastStep)
 
     def test_gold_steps_has_one_derive_step(self):
         from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
@@ -74,22 +80,22 @@ class TestNormalizeV1Format:
     @pytest.fixture
     def v1_df(self, spark):
         data = [
-            ("2025/11/17 20:40:06", "0.12", "9.43", "Martin 70-71-150"),
-            ("2025/11/17 20:35:51", "0.10", "10.31", "Corredoira 220-221-300"),
-            ("2025/11/17 20:28:22", "4.93", "7.69", "Saray 1-31-51"),
+            ("2025/11/17 20:40:06", "0.12", "9.43", "AthleteA 70-71-150"),
+            ("2025/11/17 20:35:51", "0.10", "10.31", "AthleteB 220-221-300"),
+            ("2025/11/17 20:28:22", "4.93", "7.69", "AthleteC 1-31-51"),
         ]
         return spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
 
     def test_extracts_athlete_name(self, v1_df):
         from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
         result = _normalize_v1_format(v1_df)
-        martin = result.filter("athlete_name = 'Martin'").first()
-        assert martin is not None
+        row = result.filter("athlete_name = 'AthleteA'").first()
+        assert row is not None
 
     def test_extracts_distances(self, v1_df):
         from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
         result = _normalize_v1_format(v1_df)
-        row = result.filter("athlete_name = 'Corredoira'").first()
+        row = result.filter("athlete_name = 'AthleteB'").first()
         assert row["start_distance"] == 220
         assert row["split_distance"] == 221
         assert row["end_distance"] == 300
@@ -97,28 +103,28 @@ class TestNormalizeV1Format:
     def test_test_name_carrera_lanzada_when_start_gt_one(self, v1_df):
         from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
         result = _normalize_v1_format(v1_df)
-        row = result.filter("athlete_name = 'Martin'").first()
-        assert row["test_name"] == "carrera lanzada"
+        row = result.filter("athlete_name = 'AthleteA'").first()
+        assert row["test_name"] == "Carrera lanzada"
 
     def test_test_name_carrera_when_start_lte_one(self, v1_df):
         from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
         result = _normalize_v1_format(v1_df)
-        row = result.filter("athlete_name = 'Saray'").first()
-        assert row["test_name"] == "carrera"
+        row = result.filter("athlete_name = 'AthleteC'").first()
+        assert row["test_name"] == "Carrera"
 
     def test_handles_multi_word_athlete_name(self, spark):
         from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
-        data = [("2025/11/17", "0.12", "9.43", "Jose Maria 0-30-60")]
+        data = [("2025/11/17", "0.12", "9.43", "Athlete Full Name 0-30-60")]
         df = spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
         result = _normalize_v1_format(df)
-        assert result.first()["athlete_name"] == "Jose Maria"
+        assert result.first()["athlete_name"] == "Athlete Full Name"
 
     def test_handles_extra_whitespace_in_comment(self, spark):
         from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
-        data = [("2025/11/17", "0.12", "9.43", "Martin  70-71-150")]
+        data = [("2025/11/17", "0.12", "9.43", "AthleteA  70-71-150")]
         df = spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
         result = _normalize_v1_format(df)
-        assert result.first()["athlete_name"] == "Martin"
+        assert result.first()["athlete_name"] == "AthleteA"
 
     def test_output_columns(self, v1_df):
         from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
@@ -132,9 +138,9 @@ class TestNormalizeV2Format:
     @pytest.fixture
     def v2_df(self, spark):
         data = [
-            ("Ari", "Carrera tabla standard",   "2026/04/17 20:23:05", "1.39", "2.82", ""),
-            ("Ari", "Carrera tabla +2 apoyos",  "2026/04/17 20:51:15", "1.34", "2.78", ""),
-            ("Ari", "Carre tabla -2 apoyos",    "2026/04/17 20:34:28", "1.44", "2.84", ""),
+            ("AthleteA", "Carrera tabla standard",   "2026/04/17 20:23:05", "1.39", "2.82", ""),
+            ("AthleteA", "Carrera tabla +2 apoyos",  "2026/04/17 20:51:15", "1.34", "2.78", ""),
+            ("AthleteA", "Carre tabla -2 apoyos",    "2026/04/17 20:34:28", "1.44", "2.84", ""),
         ]
         return spark.createDataFrame(
             data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
@@ -143,7 +149,7 @@ class TestNormalizeV2Format:
     def test_athlete_name_from_athlete_column(self, v2_df):
         from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
         result = _normalize_v2_format(v2_df, {"tabla": (-20, -10, 0)}, lambda _: None)
-        assert all(r["athlete_name"] == "Ari" for r in result.collect())
+        assert all(r["athlete_name"] == "AthleteA" for r in result.collect())
 
     def test_carre_tabla_typo_fixed(self, v2_df):
         from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
@@ -162,7 +168,7 @@ class TestNormalizeV2Format:
 
     def test_unknown_test_sets_null_distances(self, spark):
         from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
-        data = [("Ari", "Unknown Test", "2026/04/17", "1.39", "2.82", "")]
+        data = [("AthleteA", "Unknown Test", "2026/04/17", "1.39", "2.82", "")]
         df = spark.createDataFrame(
             data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
         )
@@ -174,7 +180,7 @@ class TestNormalizeV2Format:
 
     def test_unknown_test_emits_warning(self, spark):
         from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
-        data = [("Ari", "Unknown Test", "2026/04/17", "1.39", "2.82", "")]
+        data = [("AthleteA", "Unknown Test", "2026/04/17", "1.39", "2.82", "")]
         df = spark.createDataFrame(
             data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
         )
@@ -193,12 +199,13 @@ class TestNormalizeV2Format:
 
 class TestSprintTrialsBronze:
     def test_bronze_delegates_to_raw_ingestor(self, tmp_path):
-        """_sprint_trials_bronze returns a list (possibly empty) without raising."""
-        from src.orchestration.flows.sprint_trials.etl import _sprint_trials_bronze
+        """SprintTrialsFlow._ingest returns a list (possibly empty) without raising."""
+        from src.orchestration.flows.sprint_trials.etl import SprintTrialsFlow
         raw_dir = tmp_path / "raw" / "sprint_trials"
         raw_dir.mkdir(parents=True)
         bronze_dir = tmp_path / "bronze"
-        result = _sprint_trials_bronze(raw_base=str(tmp_path / "raw"), bronze_base=str(bronze_dir))
+        flow = SprintTrialsFlow()
+        result = flow._ingest(raw_base=str(tmp_path / "raw"), bronze_base=str(bronze_dir))
         assert isinstance(result, list)
 
 
@@ -206,11 +213,12 @@ class TestSprintTrialsSilverIntegration:
     def test_unified_schema_from_v1_format(self, spark):
         from src.orchestration.flows.sprint_trials.etl import _normalize_v1_format
         from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
-        data = [("2025/11/17 20:40:06", "0.12", "9.43", "Martin 70-71-150")]
+        data = [("2025/11/17 20:40:06", "0.12", "9.43", "AthleteA 70-71-150")]
         df = spark.createDataFrame(data, ["Date", "Split", "Finish", "Comment"])
         normalized = _normalize_v1_format(df)
-        cast_step = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"][0]
-        result = cast_step.run(normalized, "sprint_trials")
+        result = normalized
+        for step in SPRINT_TRIALS_STEPS["sprint_trials"]["silver"]:
+            result = step.run(result, "sprint_trials")
         assert result.schema["split_time"].dataType.simpleString() == "double"
         assert result.schema["finish_time"].dataType.simpleString() == "double"
         assert "athlete_name" in result.columns
@@ -218,36 +226,37 @@ class TestSprintTrialsSilverIntegration:
 
     def test_unified_schema_from_v2_format(self, spark):
         from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
-        from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS, TABLA_DISTANCE_MAP
-        data = [("Ari", "Carrera tabla standard", "2026/04/17 20:23:05", "1.39", "2.82", "")]
+        from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS, DISTANCE_MAP
+        data = [("AthleteA", "Carrera tabla standard", "2026/04/17 20:23:05", "1.39", "2.82", "")]
         df = spark.createDataFrame(
             data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
         )
-        normalized = _normalize_v2_format(df, TABLA_DISTANCE_MAP, lambda _: None)
-        cast_step = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"][0]
-        result = cast_step.run(normalized, "sprint_trials")
+        normalized = _normalize_v2_format(df, DISTANCE_MAP, lambda _: None)
+        result = normalized
+        for step in SPRINT_TRIALS_STEPS["sprint_trials"]["silver"]:
+            result = step.run(result, "sprint_trials")
         assert result.schema["split_time"].dataType.simpleString() == "double"
         assert result.schema["finish_time"].dataType.simpleString() == "double"
-        assert result.first()["athlete_name"] == "Ari"
+        assert result.first()["athlete_name"] == "AthleteA"
         assert result.first()["start_distance"] == -20
 
     def test_mixed_format_union_produces_all_rows(self, spark):
         from src.orchestration.flows.sprint_trials.etl import (
             _normalize_v1_format, _normalize_v2_format,
         )
-        from src.orchestration.flows.sprint_trials.queries import TABLA_DISTANCE_MAP
-        v1_data = [("2025/11/17", "0.12", "9.43", "Martin 70-71-150")]
-        v2_data = [("Ari", "Carrera tabla standard", "2026/04/17", "1.39", "2.82", "")]
+        from src.orchestration.flows.sprint_trials.queries import DISTANCE_MAP
+        v1_data = [("2025/11/17", "0.12", "9.43", "AthleteA 70-71-150")]
+        v2_data = [("AthleteB", "Carrera tabla standard", "2026/04/17", "1.39", "2.82", "")]
         v1_df = spark.createDataFrame(v1_data, ["Date", "Split", "Finish", "Comment"])
         v2_df = spark.createDataFrame(
             v2_data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
         )
         combined = _normalize_v1_format(v1_df).unionByName(
-            _normalize_v2_format(v2_df, TABLA_DISTANCE_MAP, lambda _: None)
+            _normalize_v2_format(v2_df, DISTANCE_MAP, lambda _: None)
         )
         assert combined.count() == 2
         athletes = {r["athlete_name"] for r in combined.collect()}
-        assert athletes == {"Martin", "Ari"}
+        assert athletes == {"AthleteA", "AthleteB"}
 
 
 class TestReadBronze:
@@ -261,13 +270,13 @@ class TestReadBronze:
         with open(v1_file, "w", newline="") as f:
             writer = csv.writer(f)
             writer.writerow(["Date", "Split", "Finish", "Comment"])
-            writer.writerow(["2025/11/17 20:40:06", "0.12", "9.43", "Martin 70-71-150"])
+            writer.writerow(["2025/11/17 20:40:06", "0.12", "9.43", "AthleteA 70-71-150"])
 
         v2_file = partition / "z_v2.csv"
         with open(v2_file, "w", newline="") as f:
             writer = csv.writer(f)
             writer.writerow(["Athlete", "Test", "Date", "Split", "Finish", "Comment"])
-            writer.writerow(["Ari", "Carrera tabla standard", "2026/04/17", "1.39", "2.82", ""])
+            writer.writerow(["AthleteB", "Carrera tabla standard", "2026/04/17", "1.39", "2.82", ""])
 
         from src.orchestration.flows.sprint_trials import etl as etl_mod
         original_bronze_dir = etl_mod._bronze_dir
@@ -287,10 +296,113 @@ class TestReadBronze:
             assert v1_row is not None, "V1 format row (2025 date) should exist"
             assert v2_row is not None, "V2 format row (2026 date) should exist"
             assert v1_row["Athlete"] is None
-            assert v2_row["Athlete"] == "Ari", f"V2 Athlete should be 'Ari', got {v2_row['Athlete']}"
+            assert v2_row["Athlete"] == "AthleteB", f"V2 Athlete should be 'AthleteB', got {v2_row['Athlete']}"
             assert v2_row["Test"] == "Carrera tabla standard", f"V2 Test should be 'Carrera tabla standard', got {v2_row['Test']}"
         finally:
             etl_mod._bronze_dir = original_bronze_dir
+
+    def test_reads_all_partitions_when_no_date_given(self, tmp_path, spark):
+        import csv
+        for partition_name, athlete in [("partition=20260418", "AthleteA"), ("partition=20260421", "AthleteB")]:
+            partition = tmp_path / "sprint_trials" / partition_name
+            partition.mkdir(parents=True)
+            with open(partition / "data.csv", "w", newline="") as f:
+                writer = csv.writer(f)
+                writer.writerow(["Athlete", "Test", "Date", "Split", "Finish", "Comment"])
+                writer.writerow([athlete, "Carrera tabla standard", "2026/04/21", "1.0", "2.0", ""])
+
+        from src.orchestration.flows.sprint_trials import etl as etl_mod
+        original_bronze_dir = etl_mod._bronze_dir
+
+        def _patched_bronze_dir():
+            return str(tmp_path)
+
+        etl_mod._bronze_dir = _patched_bronze_dir
+        try:
+            df = etl_mod._read_bronze()
+            assert df.count() == 2
+            athletes = {r["Athlete"] for r in df.collect()}
+            assert athletes == {"AthleteA", "AthleteB"}
+        finally:
+            etl_mod._bronze_dir = original_bronze_dir
+
+
+class TestNormalizeV2FormatEmbeddedDistances:
+    def _run(self, spark, test_name, distance_map=None):
+        if distance_map is None:
+            distance_map = {"tabla": (-20, -10, 0)}
+        data = [("AthleteA", test_name, "2026/04/21", "1.0", "2.0", "")]
+        df = spark.createDataFrame(
+            data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
+        )
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
+        return _normalize_v2_format(df, distance_map, lambda _: None).first()
+
+    def test_positive_integers_embedded(self, spark):
+        row = self._run(spark, "Carrera 0-30-60")
+        assert row["start_distance"] == 0.0
+        assert row["split_distance"] == 30.0
+        assert row["end_distance"] == 60.0
+
+    def test_float_and_negative_embedded(self, spark):
+        row = self._run(spark, "Carrera tabla standard -18.2--2-0")
+        assert abs(row["start_distance"] - (-18.2)) < 1e-6
+        assert row["split_distance"] == -2.0
+        assert row["end_distance"] == 0.0
+
+    def test_three_digit_numbers_embedded(self, spark):
+        row = self._run(spark, "Sprint --120--100-0")
+        assert row["start_distance"] == -120.0
+        assert row["split_distance"] == -100.0
+        assert row["end_distance"] == 0.0
+
+    def test_embedded_takes_priority_over_map(self, spark):
+        row = self._run(spark, "Carrera tabla 0-30-60")
+        assert row["start_distance"] == 0.0
+        assert row["split_distance"] == 30.0
+        assert row["end_distance"] == 60.0
+
+    def test_no_pattern_falls_back_to_map(self, spark):
+        row = self._run(spark, "Carrera tabla standard")
+        assert row["start_distance"] == -20.0
+        assert row["split_distance"] == -10.0
+        assert row["end_distance"] == 0.0
+
+    def test_unknown_test_still_null_when_no_pattern_and_no_map(self, spark):
+        row = self._run(spark, "Unknown Test", distance_map={})
+        assert row["start_distance"] is None
+        assert row["split_distance"] is None
+        assert row["end_distance"] is None
+
+    def test_two_number_format_no_split(self, spark):
+        row = self._run(spark, "Carrera lanzada 50-120", distance_map={})
+        assert row["start_distance"] == 50.0
+        assert row["split_distance"] is None
+        assert row["end_distance"] == 120.0
+
+    def test_two_number_format_short_sprint(self, spark):
+        row = self._run(spark, "Carrera 1-51", distance_map={})
+        assert row["start_distance"] == 1.0
+        assert row["split_distance"] is None
+        assert row["end_distance"] == 51.0
+
+    def test_three_number_format_still_works(self, spark):
+        row = self._run(spark, "Carrera lanzada 70-120-150", distance_map={})
+        assert row["start_distance"] == 70.0
+        assert row["split_distance"] == 120.0
+        assert row["end_distance"] == 150.0
+
+    def test_embedded_distance_stripped_from_test_name_two_numbers(self, spark):
+        row = self._run(spark, "Carrera lanzada 50-120", distance_map={})
+        assert row["test_name"] == "Carrera lanzada"
+
+    def test_embedded_distance_stripped_from_test_name_three_numbers(self, spark):
+        row = self._run(spark, "Carrera 0-30-60")
+        assert row["test_name"] == "Carrera"
+
+    def test_no_embedded_distance_test_name_unchanged(self, spark):
+        row = self._run(spark, "Carrera tabla standard")
+        assert row["test_name"] == "Carrera tabla standard"
 
 
 class TestSprintTrialsGoldMetrics:
@@ -298,15 +410,15 @@ class TestSprintTrialsGoldMetrics:
     def silver_df(self, spark):
         data = [
             # standing start: carrera, 0→30→60 m, split=4.0s finish=7.0s
-            ("2025/11/17 20:40:06", 4.0,  7.0,  "Martin",  "carrera",               0,   30,  60),
+            ("2025/11/17 20:40:06", 4.0,  7.0,  "AthleteA", "carrera",               0,   30,  60),
             # flying start: tabla, -20→-10→0 m, split=1.39s finish=2.82s
-            ("2026/04/17 20:23:05", 1.39, 2.82, "Ari",     "Carrera tabla standard", -20, -10,   0),
+            ("2026/04/17 20:23:05", 1.39, 2.82, "AthleteB", "Carrera tabla standard", -20, -10,   0),
             # null distances: unrecognised test
-            ("2026/04/17 20:30:00", 1.5,  3.0,  "Unknown", "Unknown Test",          None, None, None),
+            ("2026/04/17 20:30:00", 1.5,  3.0,  "AthleteC", "Unknown Test",          None, None, None),
         ]
         return spark.createDataFrame(
             data,
-            ["Date", "split_time", "finish_time", "athlete_name", "test_name",
+            ["date", "split_time", "finish_time", "athlete_name", "test_name",
              "start_distance", "split_distance", "end_distance"],
         )
 
@@ -326,7 +438,7 @@ class TestSprintTrialsGoldMetrics:
 
     def test_standing_start_time_and_distance(self, gold_df):
         from pytest import approx
-        row = gold_df.filter("athlete_name = 'Martin'").first()
+        row = gold_df.filter("athlete_name = 'AthleteA'").first()
         assert row["second_split_time"] == approx(3.0)
         assert row["first_segment_distance"] == 30
         assert row["second_segment_distance"] == 30
@@ -334,7 +446,7 @@ class TestSprintTrialsGoldMetrics:
 
     def test_standing_start_velocities(self, gold_df):
         from pytest import approx
-        row = gold_df.filter("athlete_name = 'Martin'").first()
+        row = gold_df.filter("athlete_name = 'AthleteA'").first()
         # first: 30m / 4.0s = 7.5, second: 30m / 3.0s = 10.0, avg: 60m / 7.0s
         assert row["velocity_split"]   == approx(7.5,          rel=1e-3)
         assert row["velocity_finish"]  == approx(10.0,         rel=1e-3)
@@ -342,7 +454,7 @@ class TestSprintTrialsGoldMetrics:
 
     def test_standing_start_acceleration_and_pacing(self, gold_df):
         from pytest import approx
-        row = gold_df.filter("athlete_name = 'Martin'").first()
+        row = gold_df.filter("athlete_name = 'AthleteA'").first()
         # acceleration: (10.0 - 7.5) / (7.0 / 2) = 2.5 / 3.5
         assert row["acceleration"]     == approx(2.5 / 3.5,   rel=1e-3)
         assert row["split_ratio"]      == approx(4.0 / 7.0,   rel=1e-3)
@@ -351,7 +463,7 @@ class TestSprintTrialsGoldMetrics:
 
     def test_flying_start_time_and_distance(self, gold_df):
         from pytest import approx
-        row = gold_df.filter("athlete_name = 'Ari'").first()
+        row = gold_df.filter("athlete_name = 'AthleteB'").first()
         assert row["second_split_time"]       == approx(1.43,  rel=1e-3)  # 2.82 - 1.39
         assert row["first_segment_distance"]  == 10
         assert row["second_segment_distance"] == 10
@@ -359,21 +471,21 @@ class TestSprintTrialsGoldMetrics:
 
     def test_flying_start_velocities(self, gold_df):
         from pytest import approx
-        row = gold_df.filter("athlete_name = 'Ari'").first()
+        row = gold_df.filter("athlete_name = 'AthleteB'").first()
         assert row["velocity_split"]   == approx(10.0 / 1.39,  rel=1e-3)
         assert row["velocity_finish"]  == approx(10.0 / 1.43,  rel=1e-3)
         assert row["velocity_average"] == approx(20.0 / 2.82,  rel=1e-3)
 
     def test_flying_start_negative_acceleration(self, gold_df):
         from pytest import approx
-        row = gold_df.filter("athlete_name = 'Ari'").first()
+        row = gold_df.filter("athlete_name = 'AthleteB'").first()
         v_split  = 10.0 / 1.39
         v_finish = 10.0 / 1.43
         assert row["acceleration"] == approx((v_finish - v_split) / (2.82 / 2), rel=1e-3)
         assert row["acceleration"] < 0  # athlete is decelerating in measured zone
 
     def test_null_distances_propagate_nulls(self, gold_df):
-        row = gold_df.filter("athlete_name = 'Unknown'").first()
+        row = gold_df.filter("athlete_name = 'AthleteC'").first()
         for column_name in ("first_segment_distance", "second_segment_distance", "total_distance",
                             "velocity_split", "velocity_finish", "velocity_average",
                             "acceleration", "velocity_gain", "velocity_gain_pct"):
