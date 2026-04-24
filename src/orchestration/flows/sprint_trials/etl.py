@@ -129,7 +129,7 @@ def _read_bronze(date: Optional[str] = None):
 
 class SprintTrialsFlow(BaseFlow):
     name = "sprint_trials"
-    help = "Sprint Trials medallion pipeline (Bronze → Silver → Gold)"
+    help = "Sprint Trials medallion pipeline (Bronze -> Silver -> Gold)"
 
     def __init__(self) -> None:
         super().__init__()

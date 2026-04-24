@@ -3,8 +3,9 @@ CLI entry point for the athletics pipeline orchestration.
 
 Flow catalog
 ------------
-    athletics_etl   src/orchestration/flows/athletics_etl.py
-    adr_etl         src/orchestration/flows/adr/etl.py
+    athletics_etl      src/orchestration/flows/athletics_etl.py
+    adr_etl            src/orchestration/flows/adr/etl.py
+    sprint_trials_etl  src/orchestration/flows/sprint_trials/etl.py
 
 Usage
 -----
@@ -12,16 +13,20 @@ Usage
     uv run python -m src.orchestration.flows prefect --entity athletes
     uv run python -m src.orchestration.flows adr
     uv run python -m src.orchestration.flows adr --collections training_sessions progress
+    uv run python -m src.orchestration.flows sprint-trials
+    uv run python -m src.orchestration.flows sprint-trials --layer silver gold --date 20251117
 """
 from __future__ import annotations
 
 import argparse
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Optional
 
 try:
     from ..core.builder import PREFECT_AVAILABLE, PREFECT_VERSION
+    from ..core.base_flow import BaseFlow
     from .athletics_etl import etl_flow
-    from .adr.etl import adr_etl_flow
+    from .adr.etl import AdrFlow
+    from .sprint_trials.etl import SprintTrialsFlow
     from ...etl.ingest import ingest_data
     from ...etl.validate import validate_data
     from ...etl.transform import transform_data
@@ -29,8 +34,10 @@ try:
     from ...connectors.sinks.delta import DeltaSink
 except Exception:
     from src.orchestration.core.builder import PREFECT_AVAILABLE, PREFECT_VERSION  # type: ignore
+    from src.orchestration.core.base_flow import BaseFlow                          # type: ignore
     from src.orchestration.flows.athletics_etl import etl_flow                    # type: ignore
-    from src.orchestration.flows.adr.etl import adr_etl_flow                      # type: ignore
+    from src.orchestration.flows.adr.etl import AdrFlow                           # type: ignore
+    from src.orchestration.flows.sprint_trials.etl import SprintTrialsFlow        # type: ignore
     from src.etl.ingest import ingest_data                                         # type: ignore
     from src.etl.validate import validate_data                                     # type: ignore
     from src.etl.transform import transform_data                                   # type: ignore
@@ -38,7 +45,15 @@ except Exception:
     from src.connectors.sinks.delta import DeltaSink                               # type: ignore
 
 
-def _run_pipeline(entity: str, source: Optional[str] = None, export_name: Optional[str] = None, export: bool = False) -> Dict[str, Any]:
+_REGISTRY: List[BaseFlow] = [SprintTrialsFlow(), AdrFlow()]
+
+
+def _run_pipeline(
+    entity: str,
+    source: Optional[str] = None,
+    export_name: Optional[str] = None,
+    export: bool = False,
+) -> Dict[str, Any]:
     """Run the ETL pipeline sequentially (ingest -> validate -> transform -> export).
 
     Writes Silver and Gold layers as Delta named tables.
@@ -75,6 +90,9 @@ def main(argv: Optional[list] = None) -> int:
     parser = argparse.ArgumentParser(prog="flows")
     sub = parser.add_subparsers(dest="cmd", required=False)
 
+    for flow in _REGISTRY:
+        flow.add_subparser(sub)
+
     run_parser = sub.add_parser("run", help="Run pipeline directly without Prefect")
     run_parser.add_argument("--entity", default="athletes")
     run_parser.add_argument("--source", default=None)
@@ -87,37 +105,10 @@ def main(argv: Optional[list] = None) -> int:
     pref_parser.add_argument("--source", default=None)
     pref_parser.add_argument("--export-name", default=None)
 
-    adr_parser = sub.add_parser("adr", help="Extract raw ADR (Firebase) data to Bronze layer")
-    adr_parser.add_argument("--collections", nargs="+", default=None)
-    adr_parser.add_argument("--user", default=None)
-    adr_parser.add_argument("--password", default=None)
-    adr_parser.add_argument("--export", action="store_true", default=False)
-
     args = parser.parse_args(argv)
 
-    if args.cmd == "adr":
-        if not PREFECT_AVAILABLE:
-            print("Prefect is not installed in this environment. Install it with: uv pip install prefect")
-            return 2
-        print(f"Prefect detected (version={PREFECT_VERSION}). Running ADR bronze ingest flow...")
-        result = adr_etl_flow(
-            collections=args.collections,
-            user=args.user,
-            password=args.password,
-            export=args.export,
-        )
-        summary = {}
-        for col, layers in result.items():
-            summary[col] = {}
-            for layer, value in layers.items():
-                if value is None:
-                    summary[col][layer] = "skipped"
-                elif hasattr(value, "isEmpty"):
-                    summary[col][layer] = "skipped" if value.isEmpty() else f"{value.count()} rows"
-                else:
-                    summary[col][layer] = str(value)
-        print("ADR ingest complete:", summary)
-        return 0
+    if hasattr(args, "func"):
+        return args.func(args)
 
     if args.cmd == "prefect":
         if not PREFECT_AVAILABLE:

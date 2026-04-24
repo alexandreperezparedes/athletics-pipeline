@@ -60,7 +60,7 @@ def _read_bronze(collection: str, date: Optional[str] = None):
 
 class AdrFlow(BaseFlow):
     name = "adr"
-    help = "ADR medallion pipeline (Bronze → Silver → Gold)"
+    help = "ADR medallion pipeline (Bronze -> Silver -> Gold)"
 
     def __init__(self) -> None:
         super().__init__()
