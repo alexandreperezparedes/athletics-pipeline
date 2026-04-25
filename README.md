@@ -1,69 +1,61 @@
 # Athletics Data Pipeline
 
-An ETL pipeline following the Medallion architecture to process and analyze athletics data.
+A PySpark ETL framework following the Medallion architecture (Bronze → Silver → Gold) with Delta Lake as the default storage format. The repository hosts two real pipelines (sprint trials and ADR Firebase) plus a small example pipeline used to scaffold the framework.
 
-## Overview
+## Medallion Layers
 
-This repository provides a simple and modern ETL pipeline using the **Medallion architecture** (Bronze/Silver/Gold) to manage athletics data:
-
-### 🏅 Medallion Layers
-
-- **🥉 Bronze**: Raw data as ingested from sources
-- **🥈 Silver**: Validated and cleaned data (correct schema, duplicates removed)
-- **🥇 Gold**: Enriched and transformed data ready for analysis and consumption
+- **🥉 Bronze**: Raw data as ingested from sources, hash-tracked or date-partitioned.
+- **🥈 Silver**: Cleaned, typed, deduplicated. Stored as Delta tables under `silver.<name>`.
+- **🥇 Gold**: Enriched and analysis-ready. Stored as Delta tables under `gold.<name>`.
 
 ## Project Structure
 
 ```
 athletics-pipeline/
-├── configs/          # Configuration files
-│   ├── config.yaml   # Main configuration
-│   └── schema.json   # Validation schema
-├── data/             # Medallion storage
-│   ├── bronze/       # 🥉 Raw ingested data
-│   ├── silver/       # 🥈 Cleaned & validated data
-│   ├── gold/         # 🥇 Business-ready data
-│   └── sample/       # Example/sample data
-├── src/              # Source code
-│   ├── etl/          # ETL modules
-│   │   ├── ingest.py     # Bronze layer
-│   │   ├── validate.py   # Bronze → Silver
-│   │   ├── transform.py  # Silver → Gold
-│   │   └── export.py     # Gold outputs if necessary
-│   └── utils/        # Utilities
-├── tests/            # Unit tests
-├── notebooks/        # Jupyter notebooks for analysis
-└── logs/             # Log files
+├── configs/                # config.yaml (paths, export formats)
+├── data/
+│   ├── raw/                # drop zone for sprint trials raw CSVs
+│   ├── bronze/             # hash-deduped or partitioned bronze
+│   ├── warehouse/          # Delta tables (silver.* / gold.*)
+│   ├── metastore/          # embedded Derby Hive metastore
+│   ├── gold/               # optional flat-file exports
+│   └── sample/             # demo CSVs (athletes / events / performances)
+├── src/
+│   ├── connectors/         # SourceConnector + SinkConnector ABCs and concrete impls
+│   │   ├── sources/        # csv, excel, json, delta, rest_api, api, firebase
+│   │   └── sinks/          # csv, excel, json, delta
+│   ├── etl/                # Step ABC + generic Step library + legacy demo classes
+│   ├── orchestration/
+│   │   ├── core/           # build_flow factory, BaseFlow ABC, TaskWrapper
+│   │   ├── ddl/            # catalog DDL: create databases, evolve schemas, reset
+│   │   └── flows/
+│   │       ├── athletics_etl.py     # demo flow built via build_flow()
+│   │       ├── sprint_trials/       # SprintTrialsFlow + step queries
+│   │       └── adr/                 # AdrFlow + step queries (Firebase)
+│   └── utils/              # config singleton (Spark + paths)
+├── tests/                  # pytest suite (Spark-backed)
+├── notebooks/              # ad-hoc analysis
+└── logs/                   # loguru output
 ```
 
-## Data Flow
+## Pipelines
 
-```
-Source Data (CSV/Excel)
-        ↓
-    [INGEST]
-        ↓
-   🥉 BRONZE (Raw data as-is)
-        ↓
-   [VALIDATE & CLEAN]
-        ↓
-   🥈 SILVER (Clean & validated)
-        ↓
-   [TRANSFORM & ENRICH]
-        ↓
-   🥇 GOLD (Business-ready)
-        ↓
-   [EXPORT]
-        ↓
-   Outputs (CSV/Excel/JSON)
-```
+| Name | Source | Bronze layout | Silver/Gold |
+|------|--------|---------------|-------------|
+| `sprint_trials` | CSVs in `data/raw/sprint_trials/` | `data/bronze/sprint_trials/partition=YYYYMMDD/<file>.csv`, hash-tracked in `bronze.raw_ingestion_log` | `silver.sprint_trials`, `gold.sprint_trials` |
+| `adr` | Firebase Firestore (`adr-encoder` project) | `data/bronze/adr/<collection>/partition=YYYYMMDD/*.jsonl` | `silver.adr_<collection>`, `gold.adr_<collection>` |
+| `athletics_etl` (demo) | `data/sample/<entity>_sample.csv` | flat CSV at `data/bronze/<entity>_<ts>.csv` | `silver.<entity>`, `gold.<entity>` |
+
+`athletes` / `events` / `performances` are demo entities used to scaffold the framework. Use them as a reference for how layers compose, not as a production blueprint.
 
 ## Requirements
 
-- Python 3.11+
+- Python 3.9+ (3.11 recommended)
 - `uv` (fast package/task runner)
-- PySpark 3.5.x (note: PySpark 4.x has Windows compatibility issues)
-- See `pyproject.toml` for a full list of dependencies
+- PySpark 3.5.x — PySpark 4.x has Windows `socketserver` issues; `pyproject.toml` pins `pyspark>=3.5.0,<3.5.8`
+- Delta Lake `delta-spark>=3.2.0,<3.3.0`
+- On Windows: `winutils.exe` + `hadoop.dll` at `C:/hadoop/bin` (loaded by `src/utils/config.py`)
+- See `pyproject.toml` for the full dependency list
 
 ## Installation
 
@@ -98,39 +90,61 @@ notepad .env
 
 ## Usage
 
-### Run the full pipeline
-```powershell
-# With the environment activated
-python main.py data/sample/athletes_sample.csv athletes
+All pipelines are dispatched through the orchestration CLI: `python -m src.orchestration.flows`.
 
-# Process other sample files
-python main.py data/sample/events_sample.csv events
-python main.py data/sample/performances_sample.csv performances
+### Sprint trials
+```powershell
+# Drop CSVs into data/raw/sprint_trials/, then:
+uv run python -m src.orchestration.flows sprint-trials                                    # all layers
+uv run python -m src.orchestration.flows sprint-trials --layer bronze                     # only ingest
+uv run python -m src.orchestration.flows sprint-trials --layer silver gold --date 20251117
+uv run python -m src.orchestration.flows sprint-trials --export                           # also write JSON to data/gold/
+```
+
+### ADR (Firebase)
+```powershell
+# Set adr_user / adr_password in .env first.
+uv run python -m src.orchestration.flows adr
+uv run python -m src.orchestration.flows adr --collections encoder_sessions
+uv run python -m src.orchestration.flows adr --layer silver gold --date 20260101
+```
+
+### Demo (athletes / events / performances)
+```powershell
+uv run python -m src.orchestration.flows run --entity athletes
+uv run python -m src.orchestration.flows run --entity events
+uv run python -m src.orchestration.flows run --entity performances --export   # opt-in flat-file export
+
+# Same demo, dispatched through Prefect (requires `uv pip install prefect`)
+uv run python -m src.orchestration.flows prefect --entity athletes
+```
+
+### Catalog DDL
+```powershell
+uv run python -m src.orchestration.ddl              # create silver / gold databases
+uv run python -m src.orchestration.ddl --evolution  # apply additive ALTERs from CHANGES list
+uv run python -m src.orchestration.ddl --reset      # drop all silver/gold tables (keeps databases)
 ```
 
 ### Use modules directly
 ```python
+from src.utils.config import config
 from src.etl.ingest import ingest_data
 from src.etl.validate import validate_data
 from src.etl.transform import transform_data
 from src.etl.export import export_data
-from src.spark.session import get_spark
 
-# Initialize Spark session
-spark = get_spark()
+spark = config.get_spark()
 
-# Step-by-step pipeline (returns PySpark DataFrames)
-df = ingest_data('data/raw/athletes.csv', 'athletes')
-df_clean, report = validate_data(df, 'athletes')
-df_transformed = transform_data(df_clean, 'athletes')
-exported = export_data(df_transformed, 'athletes_final')
-
-# View results
-df_transformed.show(5)
+df_bronze = ingest_data('data/sample/athletes_sample.csv', 'athletes')
+df_silver = validate_data(df_bronze, 'athletes')      # returns a single DataFrame
+df_gold   = transform_data(df_silver, 'athletes')
+exported  = export_data(df_gold, 'athletes_final')    # dict {format: path}
+df_gold.show(5)
 ```
 
 ### Configuration
-Edit `configs/config.yaml` to adjust pipeline parameters.
+Only `paths.*` and `export.formats` in `configs/config.yaml` are read by the code today. The `processing`, `validation`, and `logging` blocks and `configs/schema.json` are not currently wired up.
 
 ## Development
 
@@ -202,83 +216,61 @@ MIT License
 
 ## System diagram
 
-This section provides a quick overview of the project structure and how the main components interact.
-
-ASCII diagram
-
 ```
-              ┌──────────────┐
-              │   Sources    │  (CSV / Excel / APIs)
-              └──────┬───────┘
-                     │
-                  [INGEST]
-                     │
-              ┌──────┴──────┐
-              │   data/     │
-              │  (Bronze)   │  <- `src/etl/ingest.py`
-              └──────┬──────┘
-                     │
-               [VALIDATE/CLEAN]
-                     │
-              ┌──────┴──────┐
-              │   data/     │
-              │  (Silver)   │  <- `src/etl/validate.py`
-              └──────┬──────┘
-                     │
-              [TRANSFORM/ENRICH]
-                     │
-              ┌──────┴──────┐
-              │   data/     │
-              │   (Gold)    │  <- `src/etl/transform.py`, `src/etl/export.py`
-              └──────┬──────┘
-                     │
-                 [EXPORT]
-                     │
-         ┌───────────┴──────────────┐
-         │ outputs/ (csv/json/xlsx) │
-         └──────────────────────────┘
+        ┌──────────────────────────────────┐
+        │  Sources                         │
+        │   • CSV drops (data/raw/*)       │
+        │   • Firebase Firestore           │
+        │   • Excel / generic REST APIs    │
+        └───────────────┬──────────────────┘
+                        │
+                   [BRONZE INGEST]
+                        │  RawFileIngestor / FirebaseConnector / DataIngestor
+                        ▼
+        ┌──────────────────────────────────┐
+        │  data/bronze/<source>/           │
+        │   partition=YYYYMMDD/...         │
+        └───────────────┬──────────────────┘
+                        │
+                  [SILVER STEPS]
+                        │  Step ABC: Cast / Rename / Explode / SplitArray / Derive / Aggregate
+                        ▼
+        ┌──────────────────────────────────┐
+        │  silver.<name>  (Delta)          │
+        │  → data/warehouse/silver/...     │
+        └───────────────┬──────────────────┘
+                        │
+                   [GOLD STEPS]
+                        ▼
+        ┌──────────────────────────────────┐
+        │  gold.<name>  (Delta)            │
+        │  → data/warehouse/gold/...       │
+        └───────────────┬──────────────────┘
+                        │
+                   [optional EXPORT]
+                        ▼
+              data/gold/<name>.{csv,json,xlsx}
 ```
 
 Main components
-- `configs/`: parameters and schemas (`config.yaml`, `schema.json`).
-- `data/`: Medallion storage (`bronze/`, `silver/`, `gold/`, `sample/`).
-- `src/etl/`: ETL modules (ingest, validate, transform, export).
-- `src/orchestration/flows.py`: orchestration flow (works with Prefect 3.x if installed).
-- `src/utils/`: utilities (I/O, serialization, schema helpers).
-- `logs/`: runtime log files (configured with `loguru`).
-- `scripts/`: helper scripts (e.g. `start-prefect.ps1`) for local runs.
-- `pyproject.toml`: dependencies and build configuration (check `optional-dependencies` for Prefect and async drivers).
-
-Quick run
-- Run pipeline without an orchestrator (direct mode):
-```powershell
-uv run python -m src.orchestration.flows --direct
-# Or run ETL modules directly:
-uv run python -c "from src.etl.ingest import ingest_data; ..."
-```
-- Run with Prefect locally:
-```powershell
-# Start Prefect server (helper script if present)
-.\scripts\start-prefect.ps1
-# Or set an async DB URL and start Prefect manually (sqlite+aiosqlite)
-$env:PREFECT_SERVER_DATABASE_CONNECTION_URL='sqlite+aiosqlite:///./prefect_server.db'
-prefect orion start
-# Then run/deploy flows from `src/orchestration/flows.py` or via Prefect CLI
-```
+- `configs/config.yaml`: paths and export formats (only `paths.*` and `export.formats` are consumed today).
+- `data/`: `raw/`, `bronze/`, `warehouse/` (Delta tables), `metastore/` (Derby), `sample/`, `gold/` (optional flat exports).
+- `src/connectors/`: source + sink connectors with ABCs in `sources/base.py` and `sinks/base.py`.
+- `src/etl/`: `Step` ABC (`base.py`), generic Step library (`steps.py`), `RawFileIngestor` for hash-deduplicated ingest, plus the demo `DataIngestor` / `DataValidator` / `DataTransformer` / `DataExporter`.
+- `src/orchestration/core/`: `build_flow()` factory and `BaseFlow` ABC.
+- `src/orchestration/flows/`: `athletics_etl.py` (demo), `sprint_trials/`, `adr/`. The package `__init__.py` is also the CLI entry point.
+- `src/orchestration/ddl/`: catalog DDL (`__main__.py` dispatches `silver.py` + `gold.py`, `--evolution`, or `--reset`).
+- `src/utils/config.py`: `AppConfig` singleton (Spark session, paths, Hive metastore, Delta extensions).
+- `scripts/prefect_start.sh`: convenience script to install Prefect, start the server, and run the demo via Prefect.
+- `pyproject.toml`: dependencies. The `[project.optional-dependencies] dev` group contains Prefect and async DB drivers.
 
 Logs and observability
-- Directory: `logs/` (contains `.gitkeep` by default if no logs are present).
-- View current log files (PowerShell):
-```powershell
-Get-ChildItem -Path .\logs -File
-Get-Content -Path .\logs\app.log -Wait -Tail 200
-```
-- Recommendation: configure rotation/retention for production (e.g. `logger.add('logs/app.log', rotation='10 MB', retention='7 days')`).
+- Directory: `logs/` (`.gitkeep` is committed; actual log files are gitignored).
+- Configure loguru rotation/retention for production, e.g. `logger.add('logs/app.log', rotation='10 MB', retention='7 days')`.
 
 Where to look to modify behavior
-- Flows & orchestration: `src/orchestration/flows.py`
-- Ingest: `src/etl/ingest.py`
-- Validate: `src/etl/validate.py`
-- Transform: `src/etl/transform.py`
-- Export: `src/etl/export.py`
-- I/O & JSON/Timestamp serialization: `src/utils/io.py`
+- Sprint trials flow: `src/orchestration/flows/sprint_trials/etl.py` + `queries.py`
+- ADR flow: `src/orchestration/flows/adr/etl.py` + `queries.py`
+- Demo flow: `src/orchestration/flows/athletics_etl.py` and `src/orchestration/flows/__init__.py::_run_pipeline`
+- Generic step implementations: `src/etl/steps.py`
+- Spark / Delta / Hive bootstrap: `src/utils/config.py`
