@@ -65,6 +65,11 @@ htmlcov/
 # OS
 Thumbs.db
 
+# Databases (Prefect server, Derby metastore, etc.)
+*.db
+*.sqlite
+*.sqlite3
+
 # Other
 _reverse_engineering/
 .claude/
