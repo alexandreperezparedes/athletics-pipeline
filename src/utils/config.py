@@ -38,6 +38,7 @@ class AppConfig:
     def __init__(self):
         if not hasattr(self, "_initialized"):
             self._initialized = True
+            self._pipeline_config = None
             self.SPARK = None
             self.SPARK_APP_NAME = "AthleticsPipeline"
             self.SPARK_MASTER = "local[*]"
@@ -51,6 +52,18 @@ class AppConfig:
                 "spark.hadoop.datanucleus.fixedDatastore": "false",
             }
             self._spark_config_applied = False
+
+    @property
+    def pipeline_config(self) -> dict:
+        if self._pipeline_config is None:
+            _config_path = _PROJECT_ROOT / "configs" / "config.yaml"
+            with open(_config_path, "r") as f:
+                self._pipeline_config = yaml.safe_load(f)
+        return self._pipeline_config
+
+    @property
+    def paths(self) -> dict:
+        return self.pipeline_config["paths"]
 
     def load_from_yaml(self, path):
         with open(path, "r") as f:

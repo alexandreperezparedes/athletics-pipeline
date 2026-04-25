@@ -1,19 +1,20 @@
 """Sprint Trials — step definitions per layer."""
 try:
-    from ....etl.steps import CastSpec, CastStep, DerivedSpec, DeriveStep
+    from ....etl.steps import CastSpec, CastStep, DerivedSpec, DeriveStep, RenameStep
 except Exception:
-    from src.etl.steps import CastSpec, CastStep, DerivedSpec, DeriveStep  # type: ignore
+    from src.etl.steps import CastSpec, CastStep, DerivedSpec, DeriveStep, RenameStep  # type: ignore
 
-TABLA_DISTANCE_MAP: dict[str, tuple[int, int, int]] = {
+DISTANCE_MAP: dict[str, tuple[int, int, int]] = {
     "tabla": (-20, -10, 0),
 }
 
 SPRINT_TRIALS_STEPS: dict = {
     "sprint_trials": {
         "silver": [
+            RenameStep({"Date": "date", "Split": "split_time", "Finish": "finish_time"}),
             CastStep([
-                CastSpec("Split",  "double", "split_time"),
-                CastSpec("Finish", "double", "finish_time"),
+                CastSpec("split_time",  "double"),
+                CastSpec("finish_time", "double"),
             ]),
         ],
         "gold": [

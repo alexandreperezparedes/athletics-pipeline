@@ -13,9 +13,10 @@ import pyspark.sql.functions as sf
 from loguru import logger
 
 from ..utils.config import config
+from .base import Step
 
 
-class DataValidator:
+class DataValidator(Step):
     """Validates data and promotes from Bronze to Silver layer."""
 
     def __init__(self, config_path: str = "configs/config.yaml"):
@@ -50,7 +51,6 @@ class DataValidator:
         return df_clean, report
 
     def run(self, df: DataFrame, entity: str) -> DataFrame:
-        """Implements the Step protocol. Validates and promotes df to Silver."""
         if entity == 'athletes':
             df_clean, report = self.validate_athletes(df)
             logger.info(f"Validation report: {report}")

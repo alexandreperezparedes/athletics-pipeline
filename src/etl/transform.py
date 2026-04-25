@@ -10,9 +10,10 @@ from pyspark.sql import DataFrame
 import pyspark.sql.functions as sf
 from loguru import logger
 from ..utils.config import config
+from .base import Step
 
 
-class DataTransformer:
+class DataTransformer(Step):
     """Transforms and enriches data for Gold layer (business-ready)."""
 
     def __init__(self, config_path: str = "configs/config.yaml"):
@@ -39,7 +40,6 @@ class DataTransformer:
         return df
 
     def run(self, df: DataFrame, entity: str) -> DataFrame:
-        """Implements the Step protocol. Transforms df to Gold layer."""
         if entity == 'athletes':
             return self.transform_athletes(df)
         elif entity in ('performances', 'events'):
