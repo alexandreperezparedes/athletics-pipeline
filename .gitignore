@@ -70,3 +70,5 @@ _reverse_engineering/
 .claude/
 # Git worktrees
 .worktrees/
+# Local dev scripts
+scripts/
