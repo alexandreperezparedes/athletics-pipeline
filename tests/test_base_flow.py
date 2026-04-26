@@ -131,3 +131,82 @@ class TestBaseFlow:
         from src.orchestration.core.base_flow import ALL_LAYERS
         assert set(ALL_LAYERS) == {"bronze", "silver", "gold"}
         assert len(ALL_LAYERS) == 3
+
+
+class TestDependantCascade:
+    """Tests for layer-precise dependency cascade."""
+
+    def test_dependant_runs_when_triggered_layer_executed(self):
+        """When upstream runs the trigger layer, dependant runs the declared layers."""
+        from src.orchestration.core.base_flow import BaseFlow, Dependant
+
+        invocations: list = []
+
+        class Downstream(BaseFlow):
+            name = "downstream"
+
+            def run(self, layers=None, **kwargs):
+                invocations.append(("downstream", tuple(layers or ())))
+                return {"layers": list(layers or [])}
+
+            def add_subparser(self, sub):
+                pass
+
+        class Upstream(BaseFlow):
+            name = "upstream"
+            dependants = [Dependant(lambda: Downstream(), "silver", ["gold"])]
+
+            def run(self, layers=None, **kwargs):
+                invocations.append(("upstream", tuple(layers or ())))
+                return {"layers": list(layers or [])}
+
+            def add_subparser(self, sub):
+                pass
+
+        Upstream()(layers=["silver"])
+        assert ("upstream", ("silver",))   in invocations
+        assert ("downstream", ("gold",))   in invocations
+
+    def test_dependant_does_not_run_when_trigger_layer_not_executed(self):
+        from src.orchestration.core.base_flow import BaseFlow, Dependant
+
+        invocations: list = []
+
+        class Downstream(BaseFlow):
+            name = "downstream2"
+
+            def run(self, layers=None, **kwargs):
+                invocations.append("downstream2")
+
+            def add_subparser(self, sub):
+                pass
+
+        class Upstream(BaseFlow):
+            name = "upstream2"
+            dependants = [Dependant(lambda: Downstream(), "silver", ["gold"])]
+
+            def run(self, layers=None, **kwargs):
+                pass
+
+            def add_subparser(self, sub):
+                pass
+
+        Upstream()(layers=["bronze"])
+        assert "downstream2" not in invocations
+
+    def test_no_cascade_when_dependants_empty(self):
+        from src.orchestration.core.base_flow import BaseFlow
+
+        invocations: list = []
+
+        class Solo(BaseFlow):
+            name = "solo"
+
+            def run(self, layers=None, **kwargs):
+                invocations.append("solo")
+
+            def add_subparser(self, sub):
+                pass
+
+        Solo()(layers=["silver"])
+        assert invocations == ["solo"]
