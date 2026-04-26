@@ -31,7 +31,23 @@ except Exception:
 class AthletesFlow(BaseFlow):
     name = "athletes"
     help = "Athletes dimension pipeline (Bronze -> Silver alias lookup -> Gold dim)"
-    dependants: List[Any] = []  # populated after class definition (Task 5.5)
+    dependants: List[Any] = []  # populated after class definition
+
+    @staticmethod
+    def _sprint_trials_factory():
+        try:
+            from ..sprint_trials.etl import SprintTrialsFlow
+        except Exception:
+            from src.orchestration.flows.sprint_trials.etl import SprintTrialsFlow  # type: ignore
+        return SprintTrialsFlow()
+
+    @staticmethod
+    def _adr_factory():
+        try:
+            from ..adr.etl import AdrFlow
+        except Exception:
+            from src.orchestration.flows.adr.etl import AdrFlow  # type: ignore
+        return AdrFlow()
 
     def __init__(self) -> None:
         super().__init__()
@@ -226,6 +242,18 @@ class AthletesFlow(BaseFlow):
     def _run_from_args(self, args: argparse.Namespace) -> int:
         self.run(layers=args.layers, date=args.date, export=args.export)
         return 0
+
+
+# Wire dependants after class definition to avoid circular imports at module load.
+try:
+    from ...core.base_flow import Dependant  # noqa: E402
+except Exception:
+    from src.orchestration.core.base_flow import Dependant  # type: ignore  # noqa: E402
+
+AthletesFlow.dependants = [
+    Dependant(AthletesFlow._sprint_trials_factory, triggered_by_layer="silver", layers_to_run=["gold"]),
+    Dependant(AthletesFlow._adr_factory,           triggered_by_layer="silver", layers_to_run=["gold"]),
+]
 
 
 athletes_etl_flow: Callable = AthletesFlow()
