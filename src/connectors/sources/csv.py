@@ -42,9 +42,11 @@ class CSVConnector(SourceConnector):
 
         partition_dirs = self._get_partition_dirs(source, date, mode)
         spark = config.get_spark()
+        sep = kwargs.get("sep", ",")
         read_opts = (
             spark.read
             .option("header", "true")
+            .option("sep", sep)
             .option("ignoreLeadingWhiteSpace", "true")
             .option("ignoreTrailingWhiteSpace", "true")
         )
