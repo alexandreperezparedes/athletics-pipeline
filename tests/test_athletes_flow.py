@@ -140,3 +140,58 @@ class TestAthletesFlowGold:
         gold = config.get_spark().table("gold.athletes")
         assert gold.schema["id"].dataType.typeName() == "integer"
         assert gold.schema["year"].dataType.typeName() == "integer"
+
+
+class TestCascade:
+    def test_athletes_silver_cascades_to_dependants(self, tmp_raw_csv, monkeypatch):
+        """When AthletesFlow runs silver, both registered dependants fire with layers=['gold']."""
+        from src.orchestration.core.base_flow import Dependant
+
+        invocations: list = []
+
+        class FakeFlow:
+            def __init__(self, name: str) -> None:
+                self.name = name
+
+            def __call__(self, **kwargs):
+                invocations.append((self.name, kwargs))
+
+        fake_dependants = [
+            Dependant(lambda: FakeFlow("sprint_trials"), "silver", ["gold"]),
+            Dependant(lambda: FakeFlow("adr"),           "silver", ["gold"]),
+        ]
+        monkeypatch.setattr(AthletesFlow, "dependants", fake_dependants)
+
+        AthletesFlow()(
+            layers=["bronze", "silver"],
+            raw_base=str(tmp_raw_csv / "raw"),
+            bronze_base=str(tmp_raw_csv / "bronze"),
+        )
+
+        names = [name for name, _ in invocations]
+        assert "sprint_trials" in names
+        assert "adr" in names
+        for _, kwargs in invocations:
+            assert kwargs.get("layers") == ["gold"]
+
+    def test_athletes_bronze_only_does_not_cascade(self, tmp_raw_csv, monkeypatch):
+        """Cascade fires only when the trigger layer (silver) is in executed layers."""
+        from src.orchestration.core.base_flow import Dependant
+
+        invocations: list = []
+
+        class FakeFlow:
+            def __call__(self, **kwargs):
+                invocations.append(kwargs)
+
+        monkeypatch.setattr(
+            AthletesFlow, "dependants",
+            [Dependant(lambda: FakeFlow(), "silver", ["gold"])],
+        )
+
+        AthletesFlow()(
+            layers=["bronze"],
+            raw_base=str(tmp_raw_csv / "raw"),
+            bronze_base=str(tmp_raw_csv / "bronze"),
+        )
+        assert invocations == []
