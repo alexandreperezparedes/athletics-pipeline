@@ -126,3 +126,33 @@ class TestDeriveStep:
         result = step.run(df, "any")
         assert "diff" in result.columns
         assert result.first()["diff"] == 2.0
+
+
+class TestExplodeArrayStep:
+    def test_explodes_flat_array_into_rows(self, spark):
+        from src.etl.steps import ExplodeArrayStep
+        df = spark.createDataFrame(
+            [(1, ["a", "b", "c"]), (2, ["d"])],
+            ["id", "items"],
+        )
+        step = ExplodeArrayStep(source="items", alias="item")
+        result = step.run(df, "any")
+        rows = sorted(result.collect(), key=lambda r: (r["id"], r["item"]))
+        assert len(rows) == 4
+        assert rows[0]["id"] == 1 and rows[0]["item"] == "a"
+        assert rows[3]["id"] == 2 and rows[3]["item"] == "d"
+        assert "items" not in result.columns
+
+    def test_explodes_drops_null_arrays(self, spark):
+        from pyspark.sql.types import ArrayType, StringType, StructField, StructType
+        from src.etl.steps import ExplodeArrayStep
+        schema = StructType([
+            StructField("id",    StringType(),                     True),
+            StructField("items", ArrayType(StringType()),          True),
+        ])
+        df = spark.createDataFrame([("x", ["a"]), ("y", None)], schema)
+        step = ExplodeArrayStep(source="items", alias="item")
+        result = step.run(df, "any")
+        rows = result.collect()
+        assert len(rows) == 1
+        assert rows[0]["id"] == "x"

@@ -195,3 +195,21 @@ class RenameStep(Step):
 
     def run(self, df: DataFrame, entity: str) -> DataFrame:
         return df.withColumnsRenamed(self._rename_map)
+
+
+class ExplodeArrayStep(Step):
+    """Explode a flat array column into rows. One output row per element.
+
+    NULL or empty arrays produce zero output rows (Spark's `explode` semantics).
+    The source array column is dropped after exploding.
+    """
+
+    def __init__(self, source: str, alias: str) -> None:
+        self._source = source
+        self._alias = alias
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        return (
+            df.withColumn(self._alias, sf.explode(sf.col(self._source)))
+              .drop(self._source)
+        )
