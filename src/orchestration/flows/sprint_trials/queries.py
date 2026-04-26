@@ -1,8 +1,12 @@
 """Sprint Trials — step definitions per layer."""
 try:
-    from ....etl.steps import CastSpec, CastStep, DerivedSpec, DeriveStep, RenameStep
+    from ....etl.steps import (
+        CastSpec, CastStep, DerivedSpec, DeriveStep, LookupStep, RenameStep,
+    )
 except Exception:
-    from src.etl.steps import CastSpec, CastStep, DerivedSpec, DeriveStep, RenameStep  # type: ignore
+    from src.etl.steps import (  # type: ignore
+        CastSpec, CastStep, DerivedSpec, DeriveStep, LookupStep, RenameStep,
+    )
 
 DISTANCE_MAP: dict[str, tuple[int, int, int]] = {
     "tabla": (-20, -10, 0),
@@ -33,6 +37,13 @@ SPRINT_TRIALS_STEPS: dict = {
                 DerivedSpec("acceleration_from_rest_split", "CASE WHEN ABS(start_distance) <= 1 THEN 2 * first_segment_distance / (split_time * split_time) ELSE NULL END"),  # d = ½at² → a = 2d/t², first segment only
                 DerivedSpec("acceleration_from_rest_full",  "CASE WHEN ABS(start_distance) <= 1 THEN 2 * total_distance / (finish_time * finish_time) ELSE NULL END"),  # same formula over full run
             ]),
+            LookupStep(
+                target="silver.athletes",
+                left_on="athlete_name",
+                right_on="alias_normalized",
+                attach=["athlete_id"],
+                on_miss="warn",
+            ),
         ],
     }
 }
