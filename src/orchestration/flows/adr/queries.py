@@ -14,13 +14,24 @@ Source schema documented in: _reverse_engineering/adr_encoder_api_analysis.md
 try:
     from ....etl.steps import (
         CastSpec, CastStep, ColumnSpec, DerivedSpec, DeriveStep,
-        ExplodeStep, SplitArraySpec, SplitArrayStep,
+        ExplodeStep, LookupStep, SplitArraySpec, SplitArrayStep,
     )
 except Exception:
     from src.etl.steps import (  # type: ignore
         CastSpec, CastStep, ColumnSpec, DerivedSpec, DeriveStep,
-        ExplodeStep, SplitArraySpec, SplitArrayStep,
+        ExplodeStep, LookupStep, SplitArraySpec, SplitArrayStep,
     )
+
+# Standard athlete-name -> athlete_id lookup. _athlete_name is attached to every
+# ADR record by FirebaseConnector.fetch_records (nombre + " " + apellidos), so
+# the same step works uniformly across all four collections.
+_LOOKUP_ATHLETE = LookupStep(
+    target="silver.athletes",
+    left_on="_athlete_name",
+    right_on="alias_normalized",
+    attach=["athlete_id"],
+    on_miss="warn",
+)
 
 # ---------------------------------------------------------------------------
 # encoder_sessions  (Firestore: entrenamientos, filter: dispositivo='encoder')
@@ -85,7 +96,7 @@ ADR_STEPS: dict = {
                 filter_expr="dispositivo = 'encoder'",
             ),
         ],
-        "gold": [],
+        "gold": [_LOOKUP_ATHLETE],
     },
     "jumping_sessions": {
         "source_collection": "entrenamientos",
@@ -96,7 +107,7 @@ ADR_STEPS: dict = {
                 filter_expr="dispositivo = 'jumping'",
             ),
         ],
-        "gold": [],
+        "gold": [_LOOKUP_ATHLETE],
     },
     "progress": {
         "source_collection": "progresos",
@@ -121,6 +132,7 @@ ADR_STEPS: dict = {
                 DerivedSpec("first_value",        "element_at(progression_1rm, 1)"),
                 DerivedSpec("latest_value",       "element_at(progression_1rm, -1)"),
             ]),
+            _LOOKUP_ATHLETE,
         ],
     },
     "velocity_profiles": {
@@ -150,6 +162,7 @@ ADR_STEPS: dict = {
                 ),
                 DerivedSpec("est_1rm_kg", "round(a * v100rm + b, 2)"),
             ]),
+            _LOOKUP_ATHLETE,
         ],
     },
 }
