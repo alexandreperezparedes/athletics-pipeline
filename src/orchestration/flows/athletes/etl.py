@@ -156,11 +156,8 @@ class AthletesFlow(BaseFlow):
             return df
 
         exploded = self._explode_aliases(df, normalize_udf)
-        ts = datetime.now().isoformat()
-        exploded = (
-            exploded
-            .withColumn("_layer", sf.lit("silver"))
-            .withColumn("_validated_at", sf.lit(ts))
+        exploded = exploded.withColumn(
+            "_updated_at", sf.lit(datetime.now().isoformat())
         )
         DeltaSink().run(exploded, table="silver.athletes", mode="overwrite")
         logger.info(f"[athletes] Silver: {exploded.count()} alias rows")
@@ -196,11 +193,6 @@ class AthletesFlow(BaseFlow):
         for step in gold_steps:
             df = step.run(df, "athletes")
 
-        ts = datetime.now().isoformat()
-        df = (
-            df.withColumn("_layer", sf.lit("gold"))
-              .withColumn("_transformed_at", sf.lit(ts))
-        )
         DeltaSink().run(df, table="gold.athletes", mode="overwrite")
         logger.info(f"[athletes] Gold: {df.count()} rows")
         return df

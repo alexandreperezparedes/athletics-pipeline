@@ -6,8 +6,8 @@ ADR Encoder / Jumping — step lists per Firestore collection.
   - ``silver``: ordered list of Step instances that transform Bronze → Silver
   - ``gold``:   ordered list of Step instances that transform Silver → Gold
 
-Metadata columns (_layer, _validated_at, _transformed_at) are added by the
-pipeline loops in etl.py, not by the steps themselves.
+Silver writers in etl.py also stamp `_updated_at` after the step list runs.
+Gold carries no pipeline-meta columns — Delta history records per-write lineage.
 
 Source schema documented in: _reverse_engineering/adr_encoder_api_analysis.md
 """
@@ -108,7 +108,7 @@ ADR_STEPS: dict = {
         ],
         "gold": [
             _LOOKUP_ATHLETE,
-            DropStep(["_ingest_timestamp"]),
+            DropStep(["_ingest_timestamp", "_updated_at"]),
         ],
     },
     "jumping_sessions": {
@@ -131,7 +131,7 @@ ADR_STEPS: dict = {
         ],
         "gold": [
             _LOOKUP_ATHLETE,
-            DropStep(["_ingest_timestamp"]),
+            DropStep(["_ingest_timestamp", "_updated_at"]),
         ],
     },
     "progress": {
@@ -159,7 +159,7 @@ ADR_STEPS: dict = {
                 DerivedSpec("latest_value",       "element_at(progression_1rm, -1)"),
             ]),
             _LOOKUP_ATHLETE,
-            DropStep(["_ingest_timestamp"]),
+            DropStep(["_ingest_timestamp", "_updated_at"]),
         ],
     },
     "velocity_profiles": {
@@ -191,7 +191,7 @@ ADR_STEPS: dict = {
                 DerivedSpec("est_1rm_kg", "round(a * v100rm + b, 2)"),
             ]),
             _LOOKUP_ATHLETE,
-            DropStep(["_ingest_timestamp"]),
+            DropStep(["_ingest_timestamp", "_updated_at"]),
         ],
     },
 }

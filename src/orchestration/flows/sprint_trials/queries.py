@@ -1,11 +1,11 @@
 """Sprint Trials — step definitions per layer."""
 try:
     from ....etl.steps import (
-        CastSpec, CastStep, DerivedSpec, DeriveStep, LookupStep, RenameStep,
+        CastSpec, CastStep, DerivedSpec, DeriveStep, DropStep, LookupStep, RenameStep,
     )
 except Exception:
     from src.etl.steps import (  # type: ignore
-        CastSpec, CastStep, DerivedSpec, DeriveStep, LookupStep, RenameStep,
+        CastSpec, CastStep, DerivedSpec, DeriveStep, DropStep, LookupStep, RenameStep,
     )
 
 DISTANCE_MAP: dict[str, tuple[int, int, int]] = {
@@ -44,6 +44,7 @@ SPRINT_TRIALS_STEPS: dict = {
                 attach=["athlete_id"],
                 on_miss="warn",
             ),
+            DropStep(["_updated_at"]),
         ],
     }
 }

@@ -77,7 +77,6 @@ class AdrFlow(BaseFlow):
         records = [
             {
                 **record,
-                "_layer": "bronze",
                 "_ingest_timestamp": now.isoformat(),
                 "_source": "adr_firebase",
             }
@@ -110,9 +109,7 @@ class AdrFlow(BaseFlow):
             return df
         for step in silver_steps:
             df = step.run(df, collection)
-        ts = datetime.now().isoformat()
-        df = df.withColumn("_layer", sf.lit("silver")) \
-               .withColumn("_validated_at", sf.lit(ts))
+        df = df.withColumn("_updated_at", sf.lit(datetime.now().isoformat()))
         DeltaSink().run(df, table=f"silver.adr_{collection}", mode="overwrite")
         logger.info(f"[{collection}] Silver: {df.count()} rows")
         return df
@@ -124,9 +121,6 @@ class AdrFlow(BaseFlow):
             return df
         for step in gold_steps:
             df = step.run(df, collection)
-        ts = datetime.now().isoformat()
-        df = df.withColumn("_layer", sf.lit("gold")) \
-               .withColumn("_transformed_at", sf.lit(ts))
         DeltaSink().run(df, table=f"gold.adr_{collection}", mode="overwrite")
         logger.info(f"[{collection}] Gold: {df.count()} rows")
         return df
