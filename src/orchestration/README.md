@@ -1,25 +1,23 @@
-# Orchestration (Prefect) — Minimal example
+# Orchestration
 
-This directory contains a minimal example to run the ETL pipeline from code and, if you have `prefect` installed, to wrap it as a Prefect flow.
+CLI entry point + `BaseFlow`-based registry. Each flow under `flows/` subclasses `BaseFlow`, declares a `name`, an `add_subparser` hook, and a `run(layers=..., date=..., ...)` method. `flows/__init__.py` discovers every registered subclass and wires it as a CLI subcommand.
 
-Quick run (without Prefect):
-
-```powershell
-# Run with uv (ensures correct environment with PySpark)
-uv run python -m src.orchestration.flows run --entity athletes
-```
-
-This executes the functions `ingest -> validate -> transform -> export` using the files in `data/sample/*`.
-
-If you want to run with Prefect installed (Prefect 3.x):
-
-1. Install Prefect in your environment: `uv pip install prefect`
-2. Run:
+Quick run:
 
 ```powershell
-uv run python -m src.orchestration.flows prefect --entity athletes
+uv run python -m src.orchestration.flows athletes
+uv run python -m src.orchestration.flows sprint-trials --layer silver gold --date 20251117
+uv run python -m src.orchestration.flows adr --collections encoder_sessions
 ```
 
-Notes:
-- The script detects if `prefect` is available and uses `@task`/`@flow` decorators to run on the Prefect runtime when possible.
-- For quick tests without external dependencies, use the `run` mode.
+Catalog DDL:
+
+```powershell
+uv run python -m src.orchestration.ddl              # create silver/gold databases
+uv run python -m src.orchestration.ddl --evolution  # apply additive ALTERs
+uv run python -m src.orchestration.ddl --reset      # drop all silver/gold tables
+```
+
+Cascade: `BaseFlow.dependants` is a list of `Dependant(factory, triggered_by_layer, layers_to_run)` entries. After the originating flow finishes its `triggered_by_layer`, each dependant's listed layers are invoked. `AthletesFlow` uses this so a `silver.athletes` rebuild fans out to `gold` re-runs of `SprintTrialsFlow` and `AdrFlow`.
+
+Prefect: when `prefect` is importable, `BaseFlow.make_task` and the surrounding wrapper apply `@task`/`@flow` decorators automatically. Without Prefect, calls execute synchronously through `_ImmediateFuture`. No code changes are needed to switch.

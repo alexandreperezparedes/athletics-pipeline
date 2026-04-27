@@ -1,6 +1,6 @@
 # Athletics Data Pipeline
 
-A PySpark ETL framework following the Medallion architecture (Bronze → Silver → Gold) with Delta Lake as the default storage format. The repository hosts two real pipelines (sprint trials and ADR Firebase) plus a small example pipeline used to scaffold the framework.
+A PySpark ETL framework following the Medallion architecture (Bronze → Silver → Gold) with Delta Lake as the default storage format. The repository hosts three real pipelines: **athletes** (canonical roster + alias lookup, drives a downstream cascade), **sprint trials** (raw CSV drops), and **ADR** (Firebase Firestore).
 
 ## Medallion Layers
 
@@ -14,25 +14,24 @@ A PySpark ETL framework following the Medallion architecture (Bronze → Silver 
 athletics-pipeline/
 ├── configs/                # config.yaml (paths, export formats)
 ├── data/
-│   ├── raw/                # drop zone for sprint trials raw CSVs
-│   ├── bronze/             # hash-deduped or partitioned bronze
+│   ├── raw/                # drop zone (athletes/, sprint_trials/, adr/)
+│   ├── bronze/             # hash-deduped, partitioned bronze
 │   ├── warehouse/          # Delta tables (silver.* / gold.*)
 │   ├── metastore/          # embedded Derby Hive metastore
-│   ├── gold/               # optional flat-file exports
-│   └── sample/             # demo CSVs (athletes / events / performances)
+│   └── gold/               # optional flat-file exports
 ├── src/
 │   ├── connectors/         # SourceConnector + SinkConnector ABCs and concrete impls
 │   │   ├── sources/        # csv, excel, json, delta, rest_api, api, firebase
 │   │   └── sinks/          # csv, excel, json, delta
-│   ├── etl/                # Step ABC + generic Step library + legacy demo classes
+│   ├── etl/                # Step ABC + generic Step library + RawFileIngestor
 │   ├── orchestration/
-│   │   ├── core/           # build_flow factory, BaseFlow ABC, TaskWrapper
+│   │   ├── core/           # BaseFlow ABC + Dependant cascade + TaskWrapper
 │   │   ├── ddl/            # catalog DDL: create databases, evolve schemas, reset
 │   │   └── flows/
-│   │       ├── athletics_etl.py     # demo flow built via build_flow()
+│   │       ├── athletes/            # AthletesFlow + ATHLETES_STEPS
 │   │       ├── sprint_trials/       # SprintTrialsFlow + step queries
 │   │       └── adr/                 # AdrFlow + step queries (Firebase)
-│   └── utils/              # config singleton (Spark + paths)
+│   └── utils/              # config singleton (Spark + paths) + text normalization
 ├── tests/                  # pytest suite (Spark-backed)
 ├── notebooks/              # ad-hoc analysis
 └── logs/                   # loguru output
@@ -42,11 +41,11 @@ athletics-pipeline/
 
 | Name | Source | Bronze layout | Silver/Gold |
 |------|--------|---------------|-------------|
-| `sprint_trials` | CSVs in `data/raw/sprint_trials/` | `data/bronze/sprint_trials/partition=YYYYMMDD/<file>.csv`, hash-tracked in `bronze.raw_ingestion_log` | `silver.sprint_trials`, `gold.sprint_trials` |
-| `adr` | Firebase Firestore (`adr-encoder` project) | `data/bronze/adr/<collection>/partition=YYYYMMDD/*.jsonl` | `silver.adr_<collection>`, `gold.adr_<collection>` |
-| `athletics_etl` (demo) | `data/sample/<entity>_sample.csv` | flat CSV at `data/bronze/<entity>_<ts>.csv` | `silver.<entity>`, `gold.<entity>` |
+| `athletes` | `data/raw/athletes/athletes.csv` | `data/bronze/athletes/partition=YYYYMMDD/athletes.csv`, hash-tracked in `bronze.raw_ingestion_log` | `silver.athletes` (alias lookup, one row per `(athlete_id, alias_normalized)`), `gold.athletes` (canonical roster dim) |
+| `sprint_trials` | CSVs in `data/raw/sprint_trials/` | `data/bronze/sprint_trials/partition=YYYYMMDD/<file>.csv`, hash-tracked in `bronze.raw_ingestion_log` | `silver.sprint_trials`, `gold.sprint_trials` (incl. `athlete_id` via `LookupStep`) |
+| `adr` | Firebase Firestore (`adr-encoder` project) | `data/bronze/adr/<collection>/partition=YYYYMMDD/*.jsonl` | `silver.adr_<collection>`, `gold.adr_<collection>` (incl. `athlete_id` via `LookupStep`) |
 
-`athletes` / `events` / `performances` are demo entities used to scaffold the framework. Use them as a reference for how layers compose, not as a production blueprint.
+`AthletesFlow.dependants` declares that a successful silver-layer rebuild triggers gold-only re-runs of `SprintTrialsFlow` and `AdrFlow`, so their `LookupStep`s pick up new aliases automatically.
 
 ## Requirements
 
@@ -90,7 +89,16 @@ notepad .env
 
 ## Usage
 
-All pipelines are dispatched through the orchestration CLI: `python -m src.orchestration.flows`.
+All pipelines are dispatched through the orchestration CLI: `python -m src.orchestration.flows`. Each registered `BaseFlow` subclass becomes a subcommand.
+
+### Athletes
+```powershell
+# Drop the roster CSV at data/raw/athletes/athletes.csv (header includes `aliases`, pipe-separated), then:
+uv run python -m src.orchestration.flows athletes                                # all layers + cascade
+uv run python -m src.orchestration.flows athletes --layer bronze                 # only ingest
+uv run python -m src.orchestration.flows athletes --layer silver gold            # rebuild silver+gold (also fires cascade after silver)
+```
+A successful silver run automatically triggers `sprint-trials --layer gold` and `adr --layer gold` so their `LookupStep` joins refresh against the latest aliases.
 
 ### Sprint trials
 ```powershell
@@ -109,16 +117,6 @@ uv run python -m src.orchestration.flows adr --collections encoder_sessions
 uv run python -m src.orchestration.flows adr --layer silver gold --date 20260101
 ```
 
-### Demo (athletes / events / performances)
-```powershell
-uv run python -m src.orchestration.flows run --entity athletes
-uv run python -m src.orchestration.flows run --entity events
-uv run python -m src.orchestration.flows run --entity performances --export   # opt-in flat-file export
-
-# Same demo, dispatched through Prefect (requires `uv pip install prefect`)
-uv run python -m src.orchestration.flows prefect --entity athletes
-```
-
 ### Catalog DDL
 ```powershell
 uv run python -m src.orchestration.ddl              # create silver / gold databases
@@ -126,25 +124,17 @@ uv run python -m src.orchestration.ddl --evolution  # apply additive ALTERs from
 uv run python -m src.orchestration.ddl --reset      # drop all silver/gold tables (keeps databases)
 ```
 
-### Use modules directly
+### Invoke a flow programmatically
 ```python
-from src.utils.config import config
-from src.etl.ingest import ingest_data
-from src.etl.validate import validate_data
-from src.etl.transform import transform_data
-from src.etl.export import export_data
+from src.orchestration.flows.athletes.etl import AthletesFlow
 
-spark = config.get_spark()
-
-df_bronze = ingest_data('data/sample/athletes_sample.csv', 'athletes')
-df_silver = validate_data(df_bronze, 'athletes')      # returns a single DataFrame
-df_gold   = transform_data(df_silver, 'athletes')
-exported  = export_data(df_gold, 'athletes_final')    # dict {format: path}
-df_gold.show(5)
+flow = AthletesFlow()
+result = flow.run(layers=["silver", "gold"])   # also triggers the dependant cascade after silver
+result["gold"].show(5, truncate=False)
 ```
 
 ### Configuration
-Only `paths.*` and `export.formats` in `configs/config.yaml` are read by the code today. The `processing`, `validation`, and `logging` blocks and `configs/schema.json` are not currently wired up.
+Only `paths.*` and `export.formats` in `configs/config.yaml` are read by the code today.
 
 ## Development
 
@@ -225,7 +215,7 @@ MIT License
         └───────────────┬──────────────────┘
                         │
                    [BRONZE INGEST]
-                        │  RawFileIngestor / FirebaseConnector / DataIngestor
+                        │  RawFileIngestor / FirebaseConnector
                         ▼
         ┌──────────────────────────────────┐
         │  data/bronze/<source>/           │
@@ -233,7 +223,7 @@ MIT License
         └───────────────┬──────────────────┘
                         │
                   [SILVER STEPS]
-                        │  Step ABC: Cast / Rename / Explode / SplitArray / Derive / Aggregate
+                        │  Step ABC: Cast / Rename / Explode(Array) / SplitArray / Unpivot / Derive / Aggregate
                         ▼
         ┌──────────────────────────────────┐
         │  silver.<name>  (Delta)          │
@@ -241,6 +231,7 @@ MIT License
         └───────────────┬──────────────────┘
                         │
                    [GOLD STEPS]
+                        │  + LookupStep against silver.athletes for athlete_id
                         ▼
         ┌──────────────────────────────────┐
         │  gold.<name>  (Delta)            │
@@ -254,14 +245,14 @@ MIT License
 
 Main components
 - `configs/config.yaml`: paths and export formats (only `paths.*` and `export.formats` are consumed today).
-- `data/`: `raw/`, `bronze/`, `warehouse/` (Delta tables), `metastore/` (Derby), `sample/`, `gold/` (optional flat exports).
+- `data/`: `raw/` (drop zone, gitignored), `bronze/` (partitioned ingest), `warehouse/` (Delta tables), `metastore/` (Derby), `gold/` (optional flat exports).
 - `src/connectors/`: source + sink connectors with ABCs in `sources/base.py` and `sinks/base.py`.
-- `src/etl/`: `Step` ABC (`base.py`), generic Step library (`steps.py`), `RawFileIngestor` for hash-deduplicated ingest, plus the demo `DataIngestor` / `DataValidator` / `DataTransformer` / `DataExporter`.
-- `src/orchestration/core/`: `build_flow()` factory and `BaseFlow` ABC.
-- `src/orchestration/flows/`: `athletics_etl.py` (demo), `sprint_trials/`, `adr/`. The package `__init__.py` is also the CLI entry point.
+- `src/etl/`: `Step` ABC (`base.py`), generic Step library (`steps.py` — includes `LookupStep`, `ExplodeArrayStep`, `UnpivotStep`), and `RawFileIngestor` for hash-deduplicated date-partitioned ingest.
+- `src/orchestration/core/base_flow.py`: `BaseFlow` ABC, `Dependant` cascade declaration, `TaskWrapper`.
+- `src/orchestration/flows/`: `athletes/`, `sprint_trials/`, `adr/`. The package `__init__.py` is also the CLI entry point and auto-registers every `BaseFlow` subclass.
 - `src/orchestration/ddl/`: catalog DDL (`__main__.py` dispatches `silver.py` + `gold.py`, `--evolution`, or `--reset`).
 - `src/utils/config.py`: `AppConfig` singleton (Spark session, paths, Hive metastore, Delta extensions).
-- `scripts/prefect_start.sh`: convenience script to install Prefect, start the server, and run the demo via Prefect.
+- `src/utils/text.py`: `normalize_name` — lowercase / strip accents / collapse whitespace, the join key used by `LookupStep` and the alias-explosion in `AthletesFlow`.
 - `pyproject.toml`: dependencies. The `[project.optional-dependencies] dev` group contains Prefect and async DB drivers.
 
 Logs and observability
@@ -269,8 +260,10 @@ Logs and observability
 - Configure loguru rotation/retention for production, e.g. `logger.add('logs/app.log', rotation='10 MB', retention='7 days')`.
 
 Where to look to modify behavior
+- Athletes flow + alias explosion: `src/orchestration/flows/athletes/etl.py` + `queries.py`
 - Sprint trials flow: `src/orchestration/flows/sprint_trials/etl.py` + `queries.py`
 - ADR flow: `src/orchestration/flows/adr/etl.py` + `queries.py`
-- Demo flow: `src/orchestration/flows/athletics_etl.py` and `src/orchestration/flows/__init__.py::_run_pipeline`
-- Generic step implementations: `src/etl/steps.py`
+- Cascade behavior between flows: `src/orchestration/core/base_flow.py` (`Dependant`, `BaseFlow.__call__`) and each flow's `dependants` attribute
+- Generic step implementations (incl. `LookupStep`): `src/etl/steps.py`
+- Name normalization (`normalize_name`): `src/utils/text.py`
 - Spark / Delta / Hive bootstrap: `src/utils/config.py`
