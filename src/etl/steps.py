@@ -197,6 +197,34 @@ class RenameStep(Step):
         return df.withColumnsRenamed(self._rename_map)
 
 
+class SelectStep(Step):
+    """Whitelist projection: keep only the listed columns, drop the rest.
+
+    Safer than DropStep when the upstream schema may grow — new fields are
+    excluded by default instead of leaking through.
+    """
+
+    def __init__(self, columns: List[str]) -> None:
+        self._columns = columns
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        return df.select(*[sf.col(c) for c in self._columns])
+
+
+class DropStep(Step):
+    """Blacklist projection: remove the listed columns, keep the rest.
+
+    Silently ignores columns that aren't present, so the same instance can be
+    reused across collections whose schemas overlap only partially.
+    """
+
+    def __init__(self, columns: List[str]) -> None:
+        self._columns = columns
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        return df.drop(*self._columns)
+
+
 class ExplodeArrayStep(Step):
     """Explode a flat array column into rows. One output row per element.
 
