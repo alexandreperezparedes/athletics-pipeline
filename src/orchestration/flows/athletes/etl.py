@@ -14,18 +14,11 @@ from typing import Any, Dict, List, Optional
 import pyspark.sql.functions as sf
 from loguru import logger
 
-try:
-    from ...core.base_flow import BaseFlow, ALL_LAYERS
-    from ....connectors.sources.csv import CSVConnector
-    from ....connectors.sinks.delta import DeltaSink
-    from ....etl.raw_ingestor import RawFileIngestor
-    from ....utils.config import config
-except Exception:
-    from src.orchestration.core.base_flow import BaseFlow, ALL_LAYERS  # type: ignore
-    from src.connectors.sources.csv import CSVConnector                # type: ignore
-    from src.connectors.sinks.delta import DeltaSink                   # type: ignore
-    from src.etl.raw_ingestor import RawFileIngestor                   # type: ignore
-    from src.utils.config import config                                 # type: ignore
+from ...core.base_flow import BaseFlow, ALL_LAYERS
+from ....connectors.sources.csv import CSVConnector
+from ....connectors.sinks.delta import DeltaSink
+from ....etl.raw_ingestor import RawFileIngestor
+from ....utils.config import config
 
 
 class AthletesFlow(BaseFlow):
@@ -237,10 +230,7 @@ class AthletesFlow(BaseFlow):
 
 
 # Wire dependants after class definition to avoid circular imports at module load.
-try:
-    from ...core.base_flow import Dependant  # noqa: E402
-except Exception:
-    from src.orchestration.core.base_flow import Dependant  # type: ignore  # noqa: E402
+from ...core.base_flow import Dependant  # noqa: E402
 
 AthletesFlow.dependants = [
     Dependant(AthletesFlow._sprint_trials_factory, triggered_by_layer="silver", layers_to_run=["gold"]),

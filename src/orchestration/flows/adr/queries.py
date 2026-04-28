@@ -11,18 +11,11 @@ Gold carries no pipeline-meta columns — Delta history records per-write lineag
 
 Source schema documented in: _reverse_engineering/adr_encoder_api_analysis.md
 """
-try:
-    from ....etl.steps import (
-        CastSpec, CastStep, ColumnSpec, DerivedSpec, DeriveStep,
-        DropStep, ExplodeStep, LookupStep, RenameStep, SelectStep,
-        SplitArraySpec, SplitArrayStep,
-    )
-except Exception:
-    from src.etl.steps import (  # type: ignore
-        CastSpec, CastStep, ColumnSpec, DerivedSpec, DeriveStep,
-        DropStep, ExplodeStep, LookupStep, RenameStep, SelectStep,
-        SplitArraySpec, SplitArrayStep,
-    )
+from ....etl.steps import (
+    CastSpec, CastStep, ColumnSpec, DerivedSpec, DeriveStep,
+    DropStep, ExplodeStep, LookupStep, RenameStep, SelectStep,
+    SplitArraySpec, SplitArrayStep,
+)
 
 # Standard athlete-name -> athlete_id lookup. _athlete_name is attached to every
 # ADR record by FirebaseConnector.fetch_records (nombre + " " + apellidos), so

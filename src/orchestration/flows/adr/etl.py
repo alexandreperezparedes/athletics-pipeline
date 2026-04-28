@@ -26,22 +26,13 @@ from loguru import logger
 
 load_dotenv()
 
-try:
-    from ...core.base_flow import BaseFlow, ALL_LAYERS
-    from .queries import ADR_STEPS
-    from ....connectors.sources.firebase import FirebaseConnector
-    from ....connectors.sources.json import JsonConnector
-    from ....connectors.sinks.delta import DeltaSink
-    from ....connectors.sinks.json import JSONSink
-    from ....utils.config import config
-except Exception:
-    from src.orchestration.core.base_flow import BaseFlow, ALL_LAYERS  # type: ignore
-    from src.orchestration.flows.adr.queries import ADR_STEPS          # type: ignore
-    from src.connectors.sources.firebase import FirebaseConnector       # type: ignore
-    from src.connectors.sources.json import JsonConnector              # type: ignore
-    from src.connectors.sinks.delta import DeltaSink                   # type: ignore
-    from src.connectors.sinks.json import JSONSink                     # type: ignore
-    from src.utils.config import config                                 # type: ignore
+from ...core.base_flow import BaseFlow, ALL_LAYERS
+from .queries import ADR_STEPS
+from ....connectors.sources.firebase import FirebaseConnector
+from ....connectors.sources.json import JsonConnector
+from ....connectors.sinks.delta import DeltaSink
+from ....connectors.sinks.json import JSONSink
+from ....utils.config import config
 
 
 BRONZE_BATCH_SIZE = 5000

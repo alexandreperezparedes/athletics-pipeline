@@ -17,22 +17,13 @@ from typing import Any, Dict, List, Optional
 import pyspark.sql.functions as sf
 from loguru import logger
 
-try:
-    from ...core.base_flow import BaseFlow, ALL_LAYERS
-    from .queries import SPRINT_TRIALS_STEPS, DISTANCE_MAP
-    from ....connectors.sources.csv import CSVConnector
-    from ....connectors.sinks.delta import DeltaSink
-    from ....connectors.sinks.json import JSONSink
-    from ....etl.raw_ingestor import RawFileIngestor
-    from ....utils.config import config
-except Exception:
-    from src.orchestration.core.base_flow import BaseFlow, ALL_LAYERS                        # type: ignore
-    from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS, DISTANCE_MAP  # type: ignore
-    from src.connectors.sources.csv import CSVConnector                                      # type: ignore
-    from src.connectors.sinks.delta import DeltaSink                                         # type: ignore
-    from src.connectors.sinks.json import JSONSink                                           # type: ignore
-    from src.etl.raw_ingestor import RawFileIngestor                                         # type: ignore
-    from src.utils.config import config                                                       # type: ignore
+from ...core.base_flow import BaseFlow, ALL_LAYERS
+from .queries import SPRINT_TRIALS_STEPS, DISTANCE_MAP
+from ....connectors.sources.csv import CSVConnector
+from ....connectors.sinks.delta import DeltaSink
+from ....connectors.sinks.json import JSONSink
+from ....etl.raw_ingestor import RawFileIngestor
+from ....utils.config import config
 
 _V1_COMMENT_PATTERN = r"^(.+?)[ \t]+([0-9]+)-([0-9]+)-([0-9]+)$"
 _TEST_DISTANCE_PATTERN = r"(-{0,2}[\d.]+)-(-{0,2}[\d.]+)(?:-(-{0,2}[\d.]+))?"

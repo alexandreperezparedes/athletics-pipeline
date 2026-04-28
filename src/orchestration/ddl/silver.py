@@ -1,10 +1,7 @@
 """DDL: Silver database."""
 from loguru import logger
 
-try:
-    from ..utils.config import config
-except ImportError:
-    from src.utils.config import config  # type: ignore
+from ...utils.config import config
 
 spark = config.get_spark()
 

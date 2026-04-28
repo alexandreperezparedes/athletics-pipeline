@@ -20,16 +20,10 @@ from __future__ import annotations
 import argparse
 from typing import List, Optional
 
-try:
-    from ..core.base_flow import BaseFlow
-    from .athletes.etl import AthletesFlow
-    from .adr.etl import AdrFlow
-    from .sprint_trials.etl import SprintTrialsFlow
-except Exception:
-    from src.orchestration.core.base_flow import BaseFlow                       # type: ignore
-    from src.orchestration.flows.athletes.etl import AthletesFlow                # type: ignore
-    from src.orchestration.flows.adr.etl import AdrFlow                          # type: ignore
-    from src.orchestration.flows.sprint_trials.etl import SprintTrialsFlow       # type: ignore
+from ..core.base_flow import BaseFlow
+from .athletes.etl import AthletesFlow
+from .adr.etl import AdrFlow
+from .sprint_trials.etl import SprintTrialsFlow
 
 
 _REGISTRY: List[BaseFlow] = [AthletesFlow(), SprintTrialsFlow(), AdrFlow()]

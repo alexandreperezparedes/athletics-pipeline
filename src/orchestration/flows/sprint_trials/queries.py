@@ -1,12 +1,7 @@
 """Sprint Trials — step definitions per layer."""
-try:
-    from ....etl.steps import (
-        CastSpec, CastStep, DerivedSpec, DeriveStep, DropStep, LookupStep, RenameStep,
-    )
-except Exception:
-    from src.etl.steps import (  # type: ignore
-        CastSpec, CastStep, DerivedSpec, DeriveStep, DropStep, LookupStep, RenameStep,
-    )
+from ....etl.steps import (
+    CastSpec, CastStep, DerivedSpec, DeriveStep, DropStep, LookupStep, RenameStep,
+)
 
 DISTANCE_MAP: dict[str, tuple[int, int, int]] = {
     "tabla": (-20, -10, 0),

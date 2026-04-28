@@ -10,12 +10,8 @@ from typing import List, Optional
 import pyspark.sql.functions as sf
 from loguru import logger
 
-try:
-    from ..utils.config import config
-    from ..connectors.sinks.delta import DeltaSink
-except Exception:
-    from src.utils.config import config          # type: ignore
-    from src.connectors.sinks.delta import DeltaSink  # type: ignore
+from ..utils.config import config
+from ..connectors.sinks.delta import DeltaSink
 
 
 class RawFileIngestor:

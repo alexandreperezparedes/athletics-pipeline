@@ -1,8 +1,5 @@
 """Athletes — step definitions per layer."""
-try:
-    from ....etl.steps import CastSpec, CastStep
-except Exception:
-    from src.etl.steps import CastSpec, CastStep  # type: ignore
+from ....etl.steps import CastSpec, CastStep
 
 
 ATHLETES_STEPS: dict = {

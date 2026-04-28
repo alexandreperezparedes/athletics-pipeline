@@ -6,10 +6,7 @@ Add an entry to CHANGES and run:
 """
 from loguru import logger
 
-try:
-    from ..utils.config import config
-except ImportError:
-    from src.utils.config import config  # type: ignore
+from ...utils.config import config
 
 spark = config.get_spark()
 

@@ -5,12 +5,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Callable, List, Optional, Tuple
 
-try:
-    from .builder import _wrap_as_task, _wrap_as_flow, PREFECT_AVAILABLE
-except Exception:
-    from src.orchestration.core.builder import (  # type: ignore
-        _wrap_as_task, _wrap_as_flow, PREFECT_AVAILABLE,
-    )
+from .builder import _wrap_as_task, _wrap_as_flow, PREFECT_AVAILABLE
 
 
 ALL_LAYERS: Tuple[str, ...] = ("bronze", "silver", "gold")
