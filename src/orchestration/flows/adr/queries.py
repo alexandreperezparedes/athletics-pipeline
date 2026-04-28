@@ -40,9 +40,9 @@ _LOOKUP_ATHLETE = LookupStep(
 # ---------------------------------------------------------------------------
 
 _ENCODER_COLS = [
-    ColumnSpec("rep",         0,  "integer"),
-    ColumnSpec("set_number",  1,  "integer"),
-    ColumnSpec("vm",          2,  "double"),
+    ColumnSpec("global_rep",      0,  "integer"),
+    ColumnSpec("set_rep_label",   1,  "string"),
+    ColumnSpec("vm",              2,  "double"),
     ColumnSpec("vmp",         3,  "double"),
     ColumnSpec("vmax",        4,  "double"),
     ColumnSpec("rom",         5,  "double"),
@@ -100,9 +100,9 @@ ADR_STEPS: dict = {
                 filter_expr="dispositivo = 'encoder'",
             ),
             SelectStep([
-                "session_id", "session_name", "test_date",
-                "_athlete_name", "_ingest_timestamp",
-                "rep", "set_number", "vm", "vmp", "vmax", "rom", "one_rm",
+                "session_id", "session_name", "test_date", "_athlete_name",
+                "global_rep", "set_rep_label",
+                "vm", "vmp", "vmax", "rom", "one_rm",
                 "power", "load", "exercise", "fatigue", "pct_1rm", "exercise_id",
             ]),
         ],
