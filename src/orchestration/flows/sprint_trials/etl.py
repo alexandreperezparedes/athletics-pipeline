@@ -12,7 +12,7 @@ from __future__ import annotations
 import argparse
 import os
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import pyspark.sql.functions as sf
 from loguru import logger
@@ -230,9 +230,6 @@ class SprintTrialsFlow(BaseFlow):
         return 0
 
 
-sprint_trials_etl_flow: Callable = SprintTrialsFlow()
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog="sprint_trials_etl", description="Sprint Trials medallion pipeline")
     parser.add_argument(
@@ -244,4 +241,4 @@ if __name__ == "__main__":
     parser.add_argument("--export", action="store_true", default=False)
     args = parser.parse_args()
 
-    sprint_trials_etl_flow(layers=args.layers, date=args.date, export=args.export)
+    SprintTrialsFlow()(layers=args.layers, date=args.date, export=args.export)

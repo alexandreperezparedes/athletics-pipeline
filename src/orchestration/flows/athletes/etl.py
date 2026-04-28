@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import os
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import pyspark.sql.functions as sf
 from loguru import logger
@@ -246,6 +246,3 @@ AthletesFlow.dependants = [
     Dependant(AthletesFlow._sprint_trials_factory, triggered_by_layer="silver", layers_to_run=["gold"]),
     Dependant(AthletesFlow._adr_factory,           triggered_by_layer="silver", layers_to_run=["gold"]),
 ]
-
-
-athletes_etl_flow: Callable = AthletesFlow()

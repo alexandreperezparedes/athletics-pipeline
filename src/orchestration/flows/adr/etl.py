@@ -18,7 +18,7 @@ from __future__ import annotations
 import argparse
 import os
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import pyspark.sql.functions as sf
 from dotenv import load_dotenv
@@ -194,9 +194,6 @@ class AdrFlow(BaseFlow):
         return 0
 
 
-adr_etl_flow: Callable = AdrFlow()
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog="adr_etl", description="ADR medallion pipeline")
     parser.add_argument(
@@ -213,7 +210,7 @@ if __name__ == "__main__":
     parser.add_argument("--export", action="store_true", default=False)
     args = parser.parse_args()
 
-    adr_etl_flow(
+    AdrFlow()(
         collections=args.collections,
         layers=args.layers,
         date=args.date,
