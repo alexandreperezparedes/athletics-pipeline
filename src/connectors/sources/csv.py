@@ -56,6 +56,8 @@ class CSVConnector(SourceConnector):
             for f in os.listdir(partition_dir)
             if f.endswith(".csv") and not f.startswith(".")
         ]
+        if not files:
+            raise FileNotFoundError(f"No CSV files in partition(s): {partition_dirs}")
         dfs = []
         for file_path in files:
             file_df = read_opts.csv(file_path)

@@ -34,6 +34,14 @@ def test_csv_connector_reads_sample():
     assert 'id' in df.columns
 
 
+def test_csv_connector_empty_partition_raises(tmp_path):
+    from src.connectors.sources.csv import CSVConnector
+    partition = tmp_path / "partition=20260101"
+    partition.mkdir(parents=True)
+    with pytest.raises(FileNotFoundError, match="No CSV files"):
+        CSVConnector().run(str(tmp_path), mode="latest")
+
+
 def test_excel_connector_reads_tmp_excel(tmp_path):
     # Create a small Excel file using openpyxl.
     from openpyxl import Workbook
