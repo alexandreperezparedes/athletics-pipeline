@@ -3,9 +3,8 @@ from .sources import (
     CSVConnector,
     ExcelConnector,
     DeltaConnector,
+    JsonConnector,
     FirebaseConnector,
-    RestApiConnector,
-    get_connector,
 )
 from .sinks import (
     SinkConnector,
@@ -13,5 +12,4 @@ from .sinks import (
     ExcelSink,
     JSONSink,
     DeltaSink,
-    get_sink,
 )
