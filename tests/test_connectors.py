@@ -21,9 +21,12 @@ class _StubSink(SinkConnector):
 _stub_sink = _StubSink()
 
 
-@pytest.mark.skip(reason="single-file CSV branch broken; fixed in Task 2.4")
-def test_csv_connector_reads_sample():
-    sample = Path(__file__).parent.parent / "data" / "sample" / "athletes_sample.csv"
+def test_csv_connector_reads_sample(tmp_path):
+    sample = tmp_path / "athletes_sample.csv"
+    sample.write_text(
+        "id,name,lastname\n101,Sample,Athlete\n102,Test,Runner\n",
+        encoding="utf-8",
+    )
     connector = CSVConnector()
     df = connector.run(str(sample))
 
@@ -40,6 +43,18 @@ def test_csv_connector_empty_partition_raises(tmp_path):
     partition.mkdir(parents=True)
     with pytest.raises(FileNotFoundError, match="No CSV files"):
         CSVConnector().run(str(tmp_path), mode="latest")
+
+
+def test_csv_connector_directory_attaches_source_file(tmp_path):
+    from src.connectors.sources.csv import CSVConnector
+    partition = tmp_path / "partition=20260101"
+    partition.mkdir(parents=True)
+    (partition / "a.csv").write_text("col1,col2\n1,2\n", encoding="utf-8")
+    (partition / "b.csv").write_text("col1,col2\n3,4\n", encoding="utf-8")
+    df = CSVConnector().run(str(tmp_path), mode="latest")
+    assert "_source_file" in df.columns
+    files_in_df = {row["_source_file"] for row in df.collect()}
+    assert files_in_df == {"a.csv", "b.csv"}
 
 
 def test_excel_connector_reads_tmp_excel(tmp_path):

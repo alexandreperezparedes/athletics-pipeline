@@ -62,6 +62,7 @@ class CSVConnector(SourceConnector):
         for file_path in files:
             file_df = read_opts.csv(file_path)
             file_df = file_df.toDF(*[c.strip() for c in file_df.columns])
+            file_df = file_df.withColumn("_source_file", sf.lit(os.path.basename(file_path)))
             dfs.append(file_df)
         result = dfs[0]
         for other in dfs[1:]:
