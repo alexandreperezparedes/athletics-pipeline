@@ -11,8 +11,7 @@ from ...utils.config import config
 spark = config.get_spark()
 
 CHANGES = [
-    # ("silver.adr_perfiles", "ADD COLUMN coach STRING COMMENT 'Assigned coach name'"),
-    # ("gold.adr_progresos",  "ADD COLUMN pb_date DATE  COMMENT 'Date the personal best was set'"),
+    ("bronze.raw_ingestion_log", "RENAME COLUMN row_count TO byte_size"),
 ]
 
 for table, action in CHANGES:
