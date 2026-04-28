@@ -65,15 +65,6 @@ class AppConfig:
     def paths(self) -> dict:
         return self.pipeline_config["paths"]
 
-    def load_from_yaml(self, path):
-        with open(path, "r") as f:
-            config = yaml.safe_load(f)
-        self.SPARK_APP_NAME = config.get("app_name", self.SPARK_APP_NAME)
-        self.SPARK_MASTER = config.get("master", self.SPARK_MASTER)
-        spark_conf = config.get("spark_config", {})
-        for k, v in spark_conf.items():
-            self.SPARK_CONFIG[k] = v
-
     def get_spark(self):
         if self.SPARK:
             return self.SPARK
