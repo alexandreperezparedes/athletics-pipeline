@@ -2,11 +2,12 @@
 import sys
 from pathlib import Path
 import pytest
+import pyspark.sql.functions as sf
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.utils.config import config
-from src.etl.steps import LookupStep
+from src.etl.steps import LookupStep, _normalize_column
 
 
 @pytest.fixture(scope="module")
@@ -113,3 +114,17 @@ class TestLookupStep:
         )
         result = step.run(df, "any")
         assert "athlete_name" in result.columns
+
+
+def test_lookup_normalization_matches_python_normalize_name(spark):
+    """Native-Spark normalization in LookupStep matches utils.text.normalize_name."""
+    from src.utils.text import normalize_name
+    inputs = ["Álex Smith", "  María   GARCÍA  ", "Roi Núñez", "ALEX"]
+    py_outputs = [normalize_name(s) for s in inputs]
+
+    df = spark.createDataFrame([(s,) for s in inputs], ["alias"])
+    sf_outputs = [
+        row["normalized"]
+        for row in df.withColumn("normalized", _normalize_column(sf.col("alias"))).collect()
+    ]
+    assert sf_outputs == py_outputs
