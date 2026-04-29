@@ -62,11 +62,12 @@ class TestSprintTrialsSilverSteps:
 
     def test_silver_steps_structure(self):
         from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
-        from src.etl.steps import RenameStep, CastStep
+        from src.etl.steps import RenameStep, CastStep, SelectStep
         silver_steps = SPRINT_TRIALS_STEPS["sprint_trials"]["silver"]
-        assert len(silver_steps) == 2
+        assert len(silver_steps) == 3
         assert isinstance(silver_steps[0], RenameStep)
         assert isinstance(silver_steps[1], CastStep)
+        assert isinstance(silver_steps[2], SelectStep)
 
     def test_gold_steps_starts_with_derive_step(self):
         from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS

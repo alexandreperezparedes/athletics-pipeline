@@ -114,8 +114,8 @@ def _bronze_dir() -> str:
 def _read_bronze(date: Optional[str] = None):
     entity_dir = os.path.join(_bronze_dir(), "sprint_trials")
     if date:
-        return CSVConnector().run(entity_dir, date=date, mode="exact")
-    return CSVConnector().run(entity_dir, mode="all")
+        return CSVConnector().run(entity_dir, date=date, mode="exact", sep=",")
+    return CSVConnector().run(entity_dir, mode="all", sep=",")
 
 
 class SprintTrialsFlow(BaseFlow):
@@ -161,7 +161,7 @@ class SprintTrialsFlow(BaseFlow):
             "_updated_at", sf.lit(datetime.now().isoformat())
         )
         row_count = normalized.count()
-        DeltaSink().run(normalized, table="silver.sprint_trials", mode="append")
+        DeltaSink().run(normalized, table="silver.sprint_trials", mode="overwrite")
         logger.info(f"[sprint_trials] Silver: {row_count} rows")
         return normalized
 

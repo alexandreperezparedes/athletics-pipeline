@@ -1,6 +1,6 @@
 """Sprint Trials — step definitions per layer."""
 from ....etl.steps import (
-    CastSpec, CastStep, DerivedSpec, DeriveStep, DropStep, LookupStep, RenameStep,
+    CastSpec, CastStep, DerivedSpec, DeriveStep, LookupStep, RenameStep, SelectStep,
 )
 
 DISTANCE_MAP: dict[str, tuple[int, int, int]] = {
@@ -14,6 +14,11 @@ SPRINT_TRIALS_STEPS: dict = {
             CastStep([
                 CastSpec("split_time",  "double"),
                 CastSpec("finish_time", "double"),
+            ]),
+            SelectStep([
+                "date", "split_time", "finish_time",
+                "athlete_name", "test_name",
+                "start_distance", "split_distance", "end_distance",
             ]),
         ],
         "gold": [
@@ -39,7 +44,15 @@ SPRINT_TRIALS_STEPS: dict = {
                 attach=["athlete_id"],
                 on_miss="warn",
             ),
-            DropStep(["_updated_at"]),
+            SelectStep([
+                "date", "split_time", "finish_time", "test_name",
+                "start_distance", "split_distance", "end_distance",
+                "second_split_time", "first_segment_distance", "second_segment_distance", "total_distance",
+                "velocity_split", "velocity_finish", "velocity_average",
+                "acceleration", "split_ratio", "velocity_gain", "velocity_gain_pct",
+                "acceleration_from_rest_split", "acceleration_from_rest_full",
+                "athlete_id",
+            ]),
         ],
     }
 }
