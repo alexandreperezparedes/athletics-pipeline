@@ -17,17 +17,6 @@ from ....etl.steps import (
     SplitArraySpec, SplitArrayStep,
 )
 
-# Standard athlete-name -> athlete_id lookup. _athlete_name is attached to every
-# ADR record by FirebaseConnector.fetch_records (nombre + " " + apellidos), so
-# the same step works uniformly across all four collections.
-_LOOKUP_ATHLETE = LookupStep(
-    target="silver.athletes",
-    left_on="_athlete_name",
-    right_on="alias_normalized",
-    attach=["athlete_id"],
-    on_miss="warn",
-)
-
 # ---------------------------------------------------------------------------
 # encoder_sessions  (Firestore: entrenamientos, filter: dispositivo='encoder')
 # ---------------------------------------------------------------------------
@@ -100,8 +89,20 @@ ADR_STEPS: dict = {
             ]),
         ],
         "gold": [
-            _LOOKUP_ATHLETE,
-            DropStep(["_ingest_timestamp", "_updated_at"]),
+            LookupStep(
+                target="silver.athletes",
+                left_on="_athlete_name",
+                right_on="alias_normalized",
+                attach=["athlete_id"],
+                on_miss="warn",
+            ),
+            SelectStep([
+                "session_id", "session_name", "test_date",
+                "global_rep", "set_rep_label",
+                "vm", "vmp", "vmax", "rom", "one_rm",
+                "power", "load", "exercise", "fatigue", "pct_1rm", "exercise_id",
+                "athlete_id",
+            ]),
         ],
     },
     "jumping_sessions": {
@@ -115,16 +116,27 @@ ADR_STEPS: dict = {
                 filter_expr="dispositivo = 'jumping'",
             ),
             SelectStep([
-                "session_id", "session_name", "test_date",
-                "_athlete_name", "_ingest_timestamp",
+                "session_id", "session_name", "test_date", "_athlete_name",
                 "index", "jump_type", "flight_time_ms", "height_cm",
                 "contact_time_ms", "rsi", "box_height_cm",
                 "load", "exercise", "exercise_id",
             ]),
         ],
         "gold": [
-            _LOOKUP_ATHLETE,
-            DropStep(["_ingest_timestamp", "_updated_at"]),
+            LookupStep(
+                target="silver.athletes",
+                left_on="_athlete_name",
+                right_on="alias_normalized",
+                attach=["athlete_id"],
+                on_miss="warn",
+            ),
+            SelectStep([
+                "session_id", "session_name", "test_date",
+                "index", "jump_type", "flight_time_ms", "height_cm",
+                "contact_time_ms", "rsi", "box_height_cm",
+                "load", "exercise", "exercise_id",
+                "athlete_id",
+            ]),
         ],
     },
     "progress": {
@@ -142,7 +154,7 @@ ADR_STEPS: dict = {
                     alias="progression_1rm",
                 ),
             ]),
-            DropStep(["_athlete_id", "_source"]),
+            DropStep(["_athlete_id", "_source", "_ingest_timestamp"]),
         ],
         "gold": [
             DeriveStep([
@@ -151,8 +163,18 @@ ADR_STEPS: dict = {
                 DerivedSpec("first_value",        "element_at(progression_1rm, 1)"),
                 DerivedSpec("latest_value",       "element_at(progression_1rm, -1)"),
             ]),
-            _LOOKUP_ATHLETE,
-            DropStep(["_ingest_timestamp", "_updated_at"]),
+            LookupStep(
+                target="silver.athletes",
+                left_on="_athlete_name",
+                right_on="alias_normalized",
+                attach=["athlete_id"],
+                on_miss="warn",
+            ),
+            SelectStep([
+                "_doc_id", "current_1rm", "previous_1rm", "progression_1rm",
+                "improvement", "progression_points", "first_value", "latest_value",
+                "athlete_id",
+            ]),
         ],
     },
     "velocity_profiles": {
@@ -171,7 +193,7 @@ ADR_STEPS: dict = {
                 explode_column="data",
                 columns=_VELOCITY_PROFILE_COLS,
             ),
-            DropStep(["_athlete_id", "_source"]),
+            DropStep(["_athlete_id", "_source", "_ingest_timestamp"]),
         ],
         "gold": [
             DeriveStep([
@@ -183,8 +205,20 @@ ADR_STEPS: dict = {
                 ),
                 DerivedSpec("est_1rm_kg", "round(a * v100rm + b, 2)"),
             ]),
-            _LOOKUP_ATHLETE,
-            DropStep(["_ingest_timestamp", "_updated_at"]),
+            LookupStep(
+                target="silver.athletes",
+                left_on="_athlete_name",
+                right_on="alias_normalized",
+                attach=["athlete_id"],
+                on_miss="warn",
+            ),
+            SelectStep([
+                "_doc_id", "a", "b", "new_a", "new_b", "r2",
+                "ref_velocity", "v100rm",
+                "test_index", "load_kg", "velocity_ms", "pct_1rm", "power_w",
+                "profile_quality", "est_1rm_kg",
+                "athlete_id",
+            ]),
         ],
     },
 }
