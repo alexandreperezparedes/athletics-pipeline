@@ -11,6 +11,14 @@ from ...utils.config import config
 spark = config.get_spark()
 
 CHANGES = [
+    (
+        "bronze.raw_ingestion_log",
+        "SET TBLPROPERTIES ("
+        "'delta.columnMapping.mode' = 'name',"
+        "'delta.minReaderVersion' = '2',"
+        "'delta.minWriterVersion' = '5'"
+        ")",
+    ),
     ("bronze.raw_ingestion_log", "RENAME COLUMN row_count TO byte_size"),
 ]
 
