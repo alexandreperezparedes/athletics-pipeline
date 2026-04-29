@@ -15,7 +15,7 @@ class SinkConnector(ABC):
     """
 
     def __init__(self):
-        logger.info(f"Initializing sink: {self.__class__.__name__}.")
+        logger.debug(f"Initializing sink: {self.__class__.__name__}.")
 
     @abstractmethod
     def run(self, data: Any, destination: str, **kwargs) -> str:
