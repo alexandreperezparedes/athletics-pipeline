@@ -17,6 +17,8 @@ from .rest_api import RestApiConnector
 # ---------------------------------------------------------------------------
 # Known Firebase projects: {name: {"api_key": ..., "project_id": ...}}
 # ---------------------------------------------------------------------------
+# Public Web API key extracted from vendor APK. Not a secret per Firebase docs;
+# vendor enforces auth via Firestore rules + admin-only account creation.
 FIREBASE_PROJECTS = {
     "adr": {
         "api_key": "AIzaSyBkQXjU31NGRC1zF86ShyT_lf4Y8N9C9z0",
