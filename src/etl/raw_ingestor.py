@@ -12,20 +12,10 @@ from loguru import logger
 
 try:
     from ..utils.config import config
-    from ..utils.io import load_config
     from ..connectors.sinks.delta import DeltaSink
 except Exception:
     from src.utils.config import config          # type: ignore
-    from src.utils.io import load_config         # type: ignore
     from src.connectors.sinks.delta import DeltaSink  # type: ignore
-
-
-def _default_raw_base() -> str:
-    return load_config("configs/config.yaml")["paths"]["raw"]
-
-
-def _default_bronze_base() -> str:
-    return load_config("configs/config.yaml")["paths"]["bronze"]
 
 
 class RawFileIngestor:
@@ -41,8 +31,8 @@ class RawFileIngestor:
         log_table: str = "bronze.raw_ingestion_log",
     ) -> None:
         self._source = source
-        self._raw_dir = Path(raw_base or _default_raw_base()) / source
-        self._bronze_dir = Path(bronze_base or _default_bronze_base()) / source
+        self._raw_dir = Path(raw_base or config.paths["raw"]) / source
+        self._bronze_dir = Path(bronze_base or config.paths["bronze"]) / source
         self._log_table = log_table
         self._spark = config.get_spark()
 

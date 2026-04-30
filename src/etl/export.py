@@ -2,10 +2,10 @@
 Data export module - Export from Gold layer.
 """
 import os
+from pathlib import Path
 from typing import Dict, List
 from pyspark.sql import DataFrame
 from loguru import logger
-from ..utils.io import load_config, ensure_dir
 from ..utils.config import config
 from ..connectors.sinks import CSVSink, ExcelSink, JSONSink
 
@@ -13,12 +13,10 @@ from ..connectors.sinks import CSVSink, ExcelSink, JSONSink
 class DataExporter:
     """Exports processed data from Gold layer to various formats."""
 
-    def __init__(self, config_path: str = "configs/config.yaml"):
-        """Initialize exporter for Gold layer outputs."""
-        self.config = load_config(config_path)
-        self.gold_path = self.config['paths']['gold']
-        self.export_config = self.config.get('export', {})
-        ensure_dir(self.gold_path)
+    def __init__(self):
+        self.gold_path = config.paths["gold"]
+        self.export_config = config.pipeline_config.get("export", {})
+        Path(self.gold_path).mkdir(parents=True, exist_ok=True)
         self.spark = config.get_spark()
 
     def export_to_csv(self, df: DataFrame, filename: str) -> str:

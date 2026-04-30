@@ -7,24 +7,16 @@ from pathlib import Path
 from pyspark.sql import DataFrame
 import pyspark.sql.functions as sf
 from loguru import logger
-from ..utils.io import load_config, ensure_dir
 from ..connectors import get_connector
 from ..utils.config import config
 
 
 class DataIngestor:
     """Handles data ingestion to Bronze layer (raw data)."""
-    
-    def __init__(self, config_path: str = "configs/config.yaml"):
-        """
-        Initialize data ingestor for Bronze layer.
-        
-        Args:
-            config_path: Path to configuration file
-        """
-        self.config = load_config(config_path)
-        self.bronze_path = self.config['paths']['bronze']
-        ensure_dir(self.bronze_path)
+
+    def __init__(self):
+        self.bronze_path = config.paths["bronze"]
+        Path(self.bronze_path).mkdir(parents=True, exist_ok=True)
         self.spark = config.get_spark()
         
     def ingest_csv(self, file_path: str, entity_type: str) -> DataFrame:
