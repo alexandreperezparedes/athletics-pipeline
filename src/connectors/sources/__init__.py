@@ -4,6 +4,7 @@ from .base import SourceConnector
 from .csv import CSVConnector
 from .excel import ExcelConnector
 from .delta import DeltaConnector
+from .json import JsonConnector
 from .rest_api import RestApiConnector
 from .firebase import FirebaseConnector
 from .api import APIConnector
@@ -13,6 +14,7 @@ _CONNECTORS: Dict[str, Type[SourceConnector]] = {
     "excel": ExcelConnector,
     "firebase": FirebaseConnector,
     "delta": DeltaConnector,
+    "json": JsonConnector,
     "api": APIConnector,
 }
 
@@ -36,5 +38,6 @@ __all__ = [
     "RestApiConnector",
     "FirebaseConnector",
     "APIConnector",
+    "JsonConnector",
     "get_connector",
 ]

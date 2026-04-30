@@ -12,6 +12,7 @@ from src.etl.steps import (
     ColumnSpec, ExplodeStep,
     AggSpec, AggregateStep,
     DerivedSpec, DeriveStep,
+    RenameStep,
 )
 
 
@@ -94,6 +95,28 @@ class TestAggregateStep:
         )
         result = step.run(df, "any")
         assert result.first()["mean"] == 1.5
+
+
+class TestRenameStep:
+    def test_renames_columns(self, spark):
+        df = spark.createDataFrame([(1, "a")], ["old_name", "other"])
+        step = RenameStep({"old_name": "new_name"})
+        result = step.run(df, "any")
+        assert "new_name" in result.columns
+        assert "old_name" not in result.columns
+        assert "other" in result.columns
+
+    def test_renames_multiple_columns(self, spark):
+        df = spark.createDataFrame([(1, 2)], ["a", "b"])
+        step = RenameStep({"a": "x", "b": "y"})
+        result = step.run(df, "any")
+        assert result.columns == ["x", "y"]
+
+    def test_preserves_values(self, spark):
+        df = spark.createDataFrame([(42,)], ["old"])
+        step = RenameStep({"old": "new"})
+        result = step.run(df, "any")
+        assert result.first()["new"] == 42
 
 
 class TestDeriveStep:

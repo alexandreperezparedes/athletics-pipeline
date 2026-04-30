@@ -5,7 +5,13 @@ from typing import List, Optional
 
 import pyspark.sql.functions as sf
 from pyspark.sql import DataFrame
-from pyspark.sql.types import ArrayType, DoubleType, IntegerType, LongType, StringType
+
+from .base import Step
+from pyspark.sql.types import (
+    ArrayType, BinaryType, BooleanType, ByteType, DateType,
+    DoubleType, FloatType, IntegerType, LongType, ShortType,
+    StringType, TimestampType,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -13,13 +19,23 @@ from pyspark.sql.types import ArrayType, DoubleType, IntegerType, LongType, Stri
 # ---------------------------------------------------------------------------
 
 _DTYPE_MAP = {
-    "integer": IntegerType(),
-    "int":     IntegerType(),
-    "long":    LongType(),
-    "double":  DoubleType(),
-    "float":   DoubleType(),
-    "string":  StringType(),
-    "str":     StringType(),
+    "boolean":   BooleanType(),
+    "bool":      BooleanType(),
+    "byte":      ByteType(),
+    "tinyint":   ByteType(),
+    "short":     ShortType(),
+    "smallint":  ShortType(),
+    "integer":   IntegerType(),
+    "int":       IntegerType(),
+    "long":      LongType(),
+    "bigint":    LongType(),
+    "float":     FloatType(),
+    "double":    DoubleType(),
+    "string":    StringType(),
+    "str":       StringType(),
+    "binary":    BinaryType(),
+    "date":      DateType(),
+    "timestamp": TimestampType(),
 }
 
 
@@ -97,7 +113,7 @@ def _build_agg(spec: AggSpec):
 # Step implementations
 # ---------------------------------------------------------------------------
 
-class CastStep:
+class CastStep(Step):
     def __init__(self, specs: List[CastSpec]) -> None:
         self._specs = specs
 
@@ -110,7 +126,7 @@ class CastStep:
         ])
 
 
-class SplitArrayStep:
+class SplitArrayStep(Step):
     def __init__(self, specs: List[SplitArraySpec]) -> None:
         self._specs = specs
 
@@ -125,7 +141,7 @@ class SplitArrayStep:
         return df
 
 
-class ExplodeStep:
+class ExplodeStep(Step):
     def __init__(
         self,
         explode_column: str,
@@ -153,7 +169,7 @@ class ExplodeStep:
         )
 
 
-class AggregateStep:
+class AggregateStep(Step):
     def __init__(self, group_by: List[str], aggregations: List[AggSpec]) -> None:
         self._group_by = group_by
         self._aggregations = aggregations
@@ -163,7 +179,7 @@ class AggregateStep:
         return df.groupBy(*self._group_by).agg(*agg_exprs)
 
 
-class DeriveStep:
+class DeriveStep(Step):
     def __init__(self, specs: List[DerivedSpec]) -> None:
         self._specs = specs
 
@@ -171,3 +187,11 @@ class DeriveStep:
         for spec in self._specs:
             df = df.withColumn(spec.alias, sf.expr(spec.expr))
         return df
+
+
+class RenameStep(Step):
+    def __init__(self, rename_map: dict) -> None:
+        self._rename_map = rename_map
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        return df.withColumnsRenamed(self._rename_map)
