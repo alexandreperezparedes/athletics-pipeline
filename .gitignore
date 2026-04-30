@@ -28,9 +28,6 @@ ENV/
 .venv/
 .uv/
 
-# uv
-uv.lock
-
 # IDEs
 .vscode/
 .idea/
@@ -64,6 +61,11 @@ htmlcov/
 
 # OS
 Thumbs.db
+
+# Databases (Prefect server, Derby metastore, etc.)
+*.db
+*.sqlite
+*.sqlite3
 
 # Other
 _reverse_engineering/
