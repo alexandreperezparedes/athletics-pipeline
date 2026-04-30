@@ -126,3 +126,68 @@ class TestDeriveStep:
         result = step.run(df, "any")
         assert "diff" in result.columns
         assert result.first()["diff"] == 2.0
+
+
+class TestExplodeArrayStep:
+    def test_explodes_flat_array_into_rows(self, spark):
+        from src.etl.steps import ExplodeArrayStep
+        df = spark.createDataFrame(
+            [(1, ["a", "b", "c"]), (2, ["d"])],
+            ["id", "items"],
+        )
+        step = ExplodeArrayStep(source="items", alias="item")
+        result = step.run(df, "any")
+        rows = sorted(result.collect(), key=lambda r: (r["id"], r["item"]))
+        assert len(rows) == 4
+        assert rows[0]["id"] == 1 and rows[0]["item"] == "a"
+        assert rows[3]["id"] == 2 and rows[3]["item"] == "d"
+        assert "items" not in result.columns
+
+    def test_explodes_drops_null_arrays(self, spark):
+        from pyspark.sql.types import ArrayType, StringType, StructField, StructType
+        from src.etl.steps import ExplodeArrayStep
+        schema = StructType([
+            StructField("id",    StringType(),                     True),
+            StructField("items", ArrayType(StringType()),          True),
+        ])
+        df = spark.createDataFrame([("x", ["a"]), ("y", None)], schema)
+        step = ExplodeArrayStep(source="items", alias="item")
+        result = step.run(df, "any")
+        rows = result.collect()
+        assert len(rows) == 1
+        assert rows[0]["id"] == "x"
+
+
+class TestUnpivotStep:
+    def test_unpivots_wide_to_long(self, spark):
+        from src.etl.steps import UnpivotStep
+        df = spark.createDataFrame(
+            [(1, "alex", "smith")],
+            ["id", "name", "lastname"],
+        )
+        step = UnpivotStep(
+            id_columns=["id"],
+            value_columns=["name", "lastname"],
+            var_name="alias_source",
+            value_name="alias",
+        )
+        result = step.run(df, "any")
+        rows = sorted(result.collect(), key=lambda r: r["alias_source"])
+        assert len(rows) == 2
+        assert rows[0]["id"] == 1 and rows[0]["alias_source"] == "lastname" and rows[0]["alias"] == "smith"
+        assert rows[1]["id"] == 1 and rows[1]["alias_source"] == "name" and rows[1]["alias"] == "alex"
+
+    def test_unpivots_preserves_id_columns(self, spark):
+        from src.etl.steps import UnpivotStep
+        df = spark.createDataFrame(
+            [(1, "F", "alex", "smith")],
+            ["id", "gender", "name", "lastname"],
+        )
+        step = UnpivotStep(
+            id_columns=["id", "gender"],
+            value_columns=["name", "lastname"],
+        )
+        result = step.run(df, "any")
+        rows = result.collect()
+        assert len(rows) == 2
+        assert all(r["gender"] == "F" for r in rows)

@@ -195,3 +195,169 @@ class RenameStep(Step):
 
     def run(self, df: DataFrame, entity: str) -> DataFrame:
         return df.withColumnsRenamed(self._rename_map)
+
+
+class SelectStep(Step):
+    """Whitelist projection: keep only the listed columns, drop the rest.
+
+    Safer than DropStep when the upstream schema may grow — new fields are
+    excluded by default instead of leaking through.
+    """
+
+    def __init__(self, columns: List[str]) -> None:
+        self._columns = columns
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        return df.select(*[sf.col(c) for c in self._columns])
+
+
+class DropStep(Step):
+    """Blacklist projection: remove the listed columns, keep the rest.
+
+    Silently ignores columns that aren't present, so the same instance can be
+    reused across collections whose schemas overlap only partially.
+    """
+
+    def __init__(self, columns: List[str]) -> None:
+        self._columns = columns
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        return df.drop(*self._columns)
+
+
+class ExplodeArrayStep(Step):
+    """Explode a flat array column into rows. One output row per element.
+
+    NULL or empty arrays produce zero output rows (Spark's `explode` semantics).
+    The source array column is dropped after exploding.
+    """
+
+    def __init__(self, source: str, alias: str) -> None:
+        self._source = source
+        self._alias = alias
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        return (
+            df.withColumn(self._alias, sf.explode(sf.col(self._source)))
+              .drop(self._source)
+        )
+
+
+class UnpivotStep(Step):
+    """Wide-to-long reshape. For each input row, emits one output row per
+    column in `value_columns`, populating `var_name` (with the source column
+    name) and `value_name` (with the value).
+
+    Equivalent to pandas DataFrame.melt or SQL UNPIVOT.
+    """
+
+    def __init__(
+        self,
+        id_columns: List[str],
+        value_columns: List[str],
+        var_name: str = "variable",
+        value_name: str = "value",
+    ) -> None:
+        self._id_columns = id_columns
+        self._value_columns = value_columns
+        self._var_name = var_name
+        self._value_name = value_name
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        stack_args = ", ".join(
+            f"'{column}', `{column}`" for column in self._value_columns
+        )
+        stack_expr = (
+            f"stack({len(self._value_columns)}, {stack_args}) "
+            f"AS (`{self._var_name}`, `{self._value_name}`)"
+        )
+        select_cols = [sf.col(column) for column in self._id_columns] + [sf.expr(stack_expr)]
+        return df.select(*select_cols)
+
+
+class LookupStep(Step):
+    """Generic dimension lookup. Joins df against a Spark catalog table
+    by key, attaches one or more columns, optionally normalizes both
+    sides of the key, and warns/nulls/drops/fails on unmatched rows.
+
+    Behavior of `on_miss`:
+        - "warn": keep row, set attached cols to NULL, log distinct unmatched
+                  left-side values once per run.
+        - "null": keep row, set attached cols to NULL, no log.
+        - "drop": filter out unmatched rows.
+        - "fail": raise ValueError if any row is unmatched.
+    """
+
+    _VALID_ON_MISS = {"warn", "null", "drop", "fail"}
+
+    def __init__(
+        self,
+        target: str,
+        left_on: str,
+        right_on: str,
+        attach: List[str],
+        normalize: bool = True,
+        on_miss: str = "warn",
+        drop_left: bool = True,
+    ) -> None:
+        if on_miss not in self._VALID_ON_MISS:
+            raise ValueError(
+                f"Invalid on_miss '{on_miss}'. Must be one of {self._VALID_ON_MISS}."
+            )
+        self._target = target
+        self._left_on = left_on
+        self._right_on = right_on
+        self._attach = attach
+        self._normalize = normalize
+        self._on_miss = on_miss
+        self._drop_left = drop_left
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        from loguru import logger
+        from ..utils.text import normalize_name as _normalize_name
+        from ..utils.config import config as _config
+
+        spark = _config.get_spark()
+        target_df = spark.table(self._target).select(self._right_on, *self._attach)
+
+        join_key = self._left_on
+        if self._normalize:
+            join_key = "_lookup_left_normalized"
+            normalize_udf = sf.udf(_normalize_name, StringType())
+            df = df.withColumn(join_key, normalize_udf(sf.col(self._left_on)))
+
+        joined = df.join(
+            target_df,
+            on=df[join_key] == target_df[self._right_on],
+            how="left",
+        ).drop(target_df[self._right_on])
+
+        if self._normalize:
+            joined = joined.drop(join_key)
+
+        unmatched_col = self._attach[0]
+
+        if self._on_miss == "fail":
+            unmatched_count = joined.filter(sf.col(unmatched_col).isNull()).count()
+            if unmatched_count > 0:
+                raise ValueError(
+                    f"LookupStep: {unmatched_count} row(s) unmatched against {self._target}"
+                )
+        elif self._on_miss == "drop":
+            joined = joined.filter(sf.col(unmatched_col).isNotNull())
+        elif self._on_miss == "warn":
+            unmatched = (
+                joined.filter(sf.col(unmatched_col).isNull())
+                      .select(self._left_on)
+                      .distinct()
+                      .collect()
+            )
+            for row in unmatched:
+                logger.warning(
+                    f"[LookupStep target={self._target}] unmatched {self._left_on}='{row[self._left_on]}'"
+                )
+
+        if self._drop_left:
+            joined = joined.drop(self._left_on)
+
+        return joined

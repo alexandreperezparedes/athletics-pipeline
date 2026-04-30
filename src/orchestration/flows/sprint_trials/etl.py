@@ -166,11 +166,8 @@ class SprintTrialsFlow(BaseFlow):
         for step in silver_steps:
             normalized = step.run(normalized, "sprint_trials")
         normalized = normalized.dropDuplicates()
-        ts = datetime.now().isoformat()
-        normalized = (
-            normalized
-            .withColumn("_layer", sf.lit("silver"))
-            .withColumn("_validated_at", sf.lit(ts))
+        normalized = normalized.withColumn(
+            "_updated_at", sf.lit(datetime.now().isoformat())
         )
         row_count = normalized.count()
         DeltaSink().run(normalized, table="silver.sprint_trials", mode="append")
@@ -184,11 +181,6 @@ class SprintTrialsFlow(BaseFlow):
             return df
         for step in gold_steps:
             df = step.run(df, "sprint_trials")
-        ts = datetime.now().isoformat()
-        df = (
-            df.withColumn("_layer", sf.lit("gold"))
-              .withColumn("_transformed_at", sf.lit(ts))
-        )
         row_count = df.count()
         DeltaSink().run(df, table="gold.sprint_trials", mode="overwrite")
         logger.info(f"[sprint_trials] Gold: {row_count} rows")

@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Optional, Tuple
+from dataclasses import dataclass
+from typing import Any, Callable, List, Optional, Tuple
 
 try:
     from .builder import _wrap_as_task, _wrap_as_flow, PREFECT_AVAILABLE
@@ -37,9 +38,23 @@ class TaskWrapper:
         return _ImmediateFuture(self._task(*args, **kwargs))
 
 
+@dataclass
+class Dependant:
+    """Layer-precise downstream dependency declaration.
+
+    When the upstream flow runs `triggered_by_layer`, the runner invokes
+    `flow_factory().__call__(layers=layers_to_run)` after the upstream
+    completes.
+    """
+    flow_factory: Callable[[], "BaseFlow"]
+    triggered_by_layer: str
+    layers_to_run: List[str]
+
+
 class BaseFlow(ABC):
     name: str
     help: str = ""
+    dependants: List[Dependant] = []
 
     def __init__(self) -> None:
         self._flow = _wrap_as_flow(self.run, name=self.name)
@@ -57,4 +72,14 @@ class BaseFlow(ABC):
     def add_subparser(self, sub: Any) -> None: ...
 
     def __call__(self, **kwargs: Any) -> Any:
-        return self._flow(**kwargs)
+        result = self._flow(**kwargs)
+        self._cascade(kwargs.get("layers"))
+        return result
+
+    def _cascade(self, layers: Optional[List[str]]) -> None:
+        if not self.dependants:
+            return
+        executed = set(layers) if layers else set(ALL_LAYERS)
+        for dependant in self.dependants:
+            if dependant.triggered_by_layer in executed:
+                dependant.flow_factory()(layers=list(dependant.layers_to_run))

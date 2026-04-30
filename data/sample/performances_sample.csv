@@ -1,7 +1,0 @@
-athlete_id,event_id,discipline,mark,position,wind,valid
-A001,E001,100m,12.50,3,1.5,true
-A001,E001,longitud,5.50m,2,,true
-A002,E002,800m,2:25.30,1,,true
-A003,E003,60m,8.20,1,0.8,true
-A004,E001,400m,58.40,5,,true
-A005,E002,1500m,4:05.20,2,,true
