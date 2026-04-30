@@ -18,7 +18,7 @@ from __future__ import annotations
 import argparse
 import os
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import pyspark.sql.functions as sf
 from dotenv import load_dotenv
@@ -26,22 +26,13 @@ from loguru import logger
 
 load_dotenv()
 
-try:
-    from ...core.base_flow import BaseFlow, ALL_LAYERS
-    from .queries import ADR_STEPS
-    from ....connectors.sources.firebase import FirebaseConnector
-    from ....connectors.sources.json import JsonConnector
-    from ....connectors.sinks.delta import DeltaSink
-    from ....connectors.sinks.json import JSONSink
-    from ....utils.config import config
-except Exception:
-    from src.orchestration.core.base_flow import BaseFlow, ALL_LAYERS  # type: ignore
-    from src.orchestration.flows.adr.queries import ADR_STEPS          # type: ignore
-    from src.connectors.sources.firebase import FirebaseConnector       # type: ignore
-    from src.connectors.sources.json import JsonConnector              # type: ignore
-    from src.connectors.sinks.delta import DeltaSink                   # type: ignore
-    from src.connectors.sinks.json import JSONSink                     # type: ignore
-    from src.utils.config import config                                 # type: ignore
+from ...core.base_flow import BaseFlow, ALL_LAYERS
+from .queries import ADR_STEPS
+from ....connectors.sources.firebase import FirebaseConnector
+from ....connectors.sources.json import JsonConnector
+from ....connectors.sinks.delta import DeltaSink
+from ....connectors.sinks.json import JSONSink
+from ....utils.config import config
 
 
 BRONZE_BATCH_SIZE = 5000
@@ -194,9 +185,6 @@ class AdrFlow(BaseFlow):
         return 0
 
 
-adr_etl_flow: Callable = AdrFlow()
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog="adr_etl", description="ADR medallion pipeline")
     parser.add_argument(
@@ -213,7 +201,7 @@ if __name__ == "__main__":
     parser.add_argument("--export", action="store_true", default=False)
     args = parser.parse_args()
 
-    adr_etl_flow(
+    AdrFlow()(
         collections=args.collections,
         layers=args.layers,
         date=args.date,

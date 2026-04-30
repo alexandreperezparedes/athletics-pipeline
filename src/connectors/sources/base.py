@@ -16,7 +16,7 @@ class SourceConnector(ABC):
     """
 
     def __init__(self):
-        logger.info(f"Initializing connector: {self.__class__.__name__}.")
+        logger.debug(f"Initializing connector: {self.__class__.__name__}.")
 
     @abstractmethod
     def run(self, source: str, **kwargs) -> Any:

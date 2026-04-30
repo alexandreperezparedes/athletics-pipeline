@@ -9,23 +9,16 @@ from __future__ import annotations
 import argparse
 import os
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import pyspark.sql.functions as sf
 from loguru import logger
 
-try:
-    from ...core.base_flow import BaseFlow, ALL_LAYERS
-    from ....connectors.sources.csv import CSVConnector
-    from ....connectors.sinks.delta import DeltaSink
-    from ....etl.raw_ingestor import RawFileIngestor
-    from ....utils.config import config
-except Exception:
-    from src.orchestration.core.base_flow import BaseFlow, ALL_LAYERS  # type: ignore
-    from src.connectors.sources.csv import CSVConnector                # type: ignore
-    from src.connectors.sinks.delta import DeltaSink                   # type: ignore
-    from src.etl.raw_ingestor import RawFileIngestor                   # type: ignore
-    from src.utils.config import config                                 # type: ignore
+from ...core.base_flow import BaseFlow, ALL_LAYERS
+from ....connectors.sources.csv import CSVConnector
+from ....connectors.sinks.delta import DeltaSink
+from ....etl.raw_ingestor import RawFileIngestor
+from ....utils.config import config
 
 
 class AthletesFlow(BaseFlow):
@@ -65,85 +58,14 @@ class AthletesFlow(BaseFlow):
         logger.info(f"[athletes] bronze: {len(paths)} new file(s)")
         return paths
 
-    @staticmethod
-    def _explode_aliases(df, normalize_udf):
-        """Build the per-alias-row DataFrame from the wide roster CSV.
-
-        Output columns: athlete_id, alias, alias_source, alias_normalized.
-        """
-        try:
-            from ....etl.steps import (
-                ExplodeArrayStep, SplitArrayStep, SplitArraySpec, UnpivotStep,
-            )
-        except Exception:
-            from src.etl.steps import (  # type: ignore
-                ExplodeArrayStep, SplitArrayStep, SplitArraySpec, UnpivotStep,
-            )
-
-        # Path 1: pipe-separated 'aliases' column -> one row per alias
-        aliases_path = SplitArrayStep([
-            SplitArraySpec(
-                source="aliases",
-                separator="\\|",
-                element_dtype="string",
-                alias="aliases_arr",
-            ),
-        ]).run(df.select("id", "aliases"), "athletes")
-        aliases_path = ExplodeArrayStep(
-            source="aliases_arr", alias="alias",
-        ).run(aliases_path, "athletes")
-        aliases_path = aliases_path.filter(
-            sf.col("alias").isNotNull() & (sf.trim(sf.col("alias")) != "")
-        )
-        aliases_path = aliases_path.withColumn("alias_source", sf.lit("aliases"))
-
-        # Path 2: unpivot the four name-bearing columns
-        name_cols = ["name_viz", "full_name", "name", "lastname"]
-        unpivot_path = UnpivotStep(
-            id_columns=["id"],
-            value_columns=name_cols,
-            var_name="alias_source",
-            value_name="alias",
-        ).run(df.select("id", *name_cols), "athletes")
-        unpivot_path = unpivot_path.filter(
-            sf.col("alias").isNotNull() & (sf.trim(sf.col("alias")) != "")
-        )
-
-        # Path 3: synthetic 'name_lastname' concat
-        concat_path = (
-            df.select(
-                "id",
-                sf.concat_ws(" ", sf.col("name"), sf.col("lastname")).alias("alias"),
-            )
-            .filter(sf.col("alias").isNotNull() & (sf.trim(sf.col("alias")) != ""))
-            .withColumn("alias_source", sf.lit("name_lastname"))
-        )
-
-        unioned = (
-            aliases_path.select("id", "alias", "alias_source")
-            .unionByName(unpivot_path.select("id", "alias", "alias_source"))
-            .unionByName(concat_path.select("id", "alias", "alias_source"))
-        )
-
-        return (
-            unioned
-            .withColumn("alias_normalized", normalize_udf(sf.col("alias")))
-            .withColumnRenamed("id", "athlete_id")
-            .dropDuplicates(["athlete_id", "alias_normalized"])
-        )
-
     def _silver(
         self,
         date: Optional[str] = None,
         bronze_base: Optional[str] = None,
     ) -> Any:
-        from pyspark.sql.types import StringType
-        try:
-            from ....utils.text import normalize_name
-        except Exception:
-            from src.utils.text import normalize_name  # type: ignore
+        from .queries import ATHLETES_STEPS
 
-        normalize_udf = sf.udf(normalize_name, StringType())
+        silver_steps = ATHLETES_STEPS["athletes"]["silver"]
         entity_dir = os.path.join(bronze_base or config.paths["bronze"], "athletes")
 
         if date:
@@ -155,13 +77,14 @@ class AthletesFlow(BaseFlow):
             logger.warning("[athletes] Bronze is empty - skipping Silver.")
             return df
 
-        exploded = self._explode_aliases(df, normalize_udf)
-        exploded = exploded.withColumn(
-            "_updated_at", sf.lit(datetime.now().isoformat())
-        )
-        DeltaSink().run(exploded, table="silver.athletes", mode="overwrite")
-        logger.info(f"[athletes] Silver: {exploded.count()} alias rows")
-        return exploded
+        for step in silver_steps:
+            df = step.run(df, "athletes")
+        df = df.dropDuplicates(["athlete_id", "alias_normalized"])
+        df = df.withColumn("_updated_at", sf.lit(datetime.now().isoformat()))
+
+        DeltaSink().run(df, table="silver.athletes", mode="overwrite")
+        logger.info(f"[athletes] Silver: {df.count()} alias rows")
+        return df
 
     def _gold(
         self,
@@ -184,11 +107,6 @@ class AthletesFlow(BaseFlow):
         if df.isEmpty():
             logger.warning("[athletes] Bronze is empty - skipping Gold.")
             return df
-
-        # Drop the wide aliases column (lives in silver), keep dim columns
-        for column in ("aliases", "_source_file", "_ingest_timestamp"):
-            if column in df.columns:
-                df = df.drop(column)
 
         for step in gold_steps:
             df = step.run(df, "athletes")
@@ -237,10 +155,7 @@ class AthletesFlow(BaseFlow):
 
 
 # Wire dependants after class definition to avoid circular imports at module load.
-try:
-    from ...core.base_flow import Dependant  # noqa: E402
-except Exception:
-    from src.orchestration.core.base_flow import Dependant  # type: ignore  # noqa: E402
+from ...core.base_flow import Dependant  # noqa: E402
 
 AthletesFlow.dependants = [
     Dependant(AthletesFlow._sprint_trials_factory, triggered_by_layer="silver", layers_to_run=["gold"]),
@@ -248,4 +163,15 @@ AthletesFlow.dependants = [
 ]
 
 
-athletes_etl_flow: Callable = AthletesFlow()
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(prog="athletes_etl", description="Athletes dimension pipeline")
+    parser.add_argument(
+        "--layer", dest="layers", nargs="+", choices=list(ALL_LAYERS),
+        default=None, metavar="LAYER",
+        help="Layers to run (bronze silver gold). Defaults to all three.",
+    )
+    parser.add_argument("--date", default=None, help="Bronze partition date YYYYMMDD")
+    parser.add_argument("--export", action="store_true", default=False)
+    args = parser.parse_args()
+
+    AthletesFlow()(layers=args.layers, date=args.date, export=args.export)

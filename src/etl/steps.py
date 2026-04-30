@@ -47,6 +47,27 @@ def _spark_type(name: str):
 
 
 # ---------------------------------------------------------------------------
+# Native-Spark name normalization (parity with utils.text.normalize_name for
+# common Latin-script accented characters; no Python UDF round-trip).
+# ---------------------------------------------------------------------------
+
+_ACCENT_FROM = "ÁÀÄÂÃÅáàäâãåÉÈËÊéèëêÍÌÏÎíìïîÓÒÖÔÕóòöôõÚÙÜÛúùüûÑñÇç"
+_ACCENT_TO = "AAAAAAaaaaaaEEEEeeeeIIIIiiiiOOOOOoooooUUUUuuuuNnCc"
+
+
+def _normalize_column(col):
+    """Native-Spark equivalent of utils.text.normalize_name. Returns a Column."""
+    return sf.trim(
+        sf.lower(
+            sf.regexp_replace(
+                sf.translate(col, _ACCENT_FROM, _ACCENT_TO),
+                r"\s+", " ",
+            )
+        )
+    )
+
+
+# ---------------------------------------------------------------------------
 # Spec dataclasses
 # ---------------------------------------------------------------------------
 
@@ -275,6 +296,57 @@ class UnpivotStep(Step):
         return df.select(*select_cols)
 
 
+class UnionStep(Step):
+    """Run multiple parallel sub-step-lists against the input DataFrame and
+    unionByName their outputs. Each branch sees the original input.
+
+    Useful for fan-out reshapes like alias explosion where the same input
+    feeds three different transforms whose outputs share a target schema.
+    """
+
+    def __init__(self, branches: List[List[Step]]) -> None:
+        self._branches = branches
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        outputs = [self._run_branch(df, entity, branch) for branch in self._branches]
+        result = outputs[0]
+        for other in outputs[1:]:
+            result = result.unionByName(other, allowMissingColumns=False)
+        return result
+
+    @staticmethod
+    def _run_branch(df: DataFrame, entity: str, branch: List[Step]) -> DataFrame:
+        for step in branch:
+            df = step.run(df, entity)
+        return df
+
+
+class FilterStep(Step):
+    """Apply a Spark SQL WHERE expression."""
+
+    def __init__(self, expr: str) -> None:
+        self._expr = expr
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        return df.filter(self._expr)
+
+
+class NormalizeStep(Step):
+    """Native-Spark normalization (lower + accent strip + whitespace collapse)
+    of a column, written to ``alias``.
+
+    Equivalent to ``utils.text.normalize_name`` for common Latin-script
+    accented characters, without a Python UDF round-trip.
+    """
+
+    def __init__(self, source: str, alias: str) -> None:
+        self._source = source
+        self._alias = alias
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        return df.withColumn(self._alias, _normalize_column(sf.col(self._source)))
+
+
 class LookupStep(Step):
     """Generic dimension lookup. Joins df against a Spark catalog table
     by key, attaches one or more columns, optionally normalizes both
@@ -314,7 +386,6 @@ class LookupStep(Step):
 
     def run(self, df: DataFrame, entity: str) -> DataFrame:
         from loguru import logger
-        from ..utils.text import normalize_name as _normalize_name
         from ..utils.config import config as _config
 
         spark = _config.get_spark()
@@ -323,8 +394,7 @@ class LookupStep(Step):
         join_key = self._left_on
         if self._normalize:
             join_key = "_lookup_left_normalized"
-            normalize_udf = sf.udf(_normalize_name, StringType())
-            df = df.withColumn(join_key, normalize_udf(sf.col(self._left_on)))
+            df = df.withColumn(join_key, _normalize_column(sf.col(self._left_on)))
 
         joined = df.join(
             target_df,

@@ -12,27 +12,18 @@ from __future__ import annotations
 import argparse
 import os
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 import pyspark.sql.functions as sf
 from loguru import logger
 
-try:
-    from ...core.base_flow import BaseFlow, ALL_LAYERS
-    from .queries import SPRINT_TRIALS_STEPS, DISTANCE_MAP
-    from ....connectors.sources.csv import CSVConnector
-    from ....connectors.sinks.delta import DeltaSink
-    from ....connectors.sinks.json import JSONSink
-    from ....etl.raw_ingestor import RawFileIngestor
-    from ....utils.config import config
-except Exception:
-    from src.orchestration.core.base_flow import BaseFlow, ALL_LAYERS                        # type: ignore
-    from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS, DISTANCE_MAP  # type: ignore
-    from src.connectors.sources.csv import CSVConnector                                      # type: ignore
-    from src.connectors.sinks.delta import DeltaSink                                         # type: ignore
-    from src.connectors.sinks.json import JSONSink                                           # type: ignore
-    from src.etl.raw_ingestor import RawFileIngestor                                         # type: ignore
-    from src.utils.config import config                                                       # type: ignore
+from ...core.base_flow import BaseFlow, ALL_LAYERS
+from .queries import SPRINT_TRIALS_STEPS, DISTANCE_MAP
+from ....connectors.sources.csv import CSVConnector
+from ....connectors.sinks.delta import DeltaSink
+from ....connectors.sinks.json import JSONSink
+from ....etl.raw_ingestor import RawFileIngestor
+from ....utils.config import config
 
 _V1_COMMENT_PATTERN = r"^(.+?)[ \t]+([0-9]+)-([0-9]+)-([0-9]+)$"
 _TEST_DISTANCE_PATTERN = r"(-{0,2}[\d.]+)-(-{0,2}[\d.]+)(?:-(-{0,2}[\d.]+))?"
@@ -123,8 +114,8 @@ def _bronze_dir() -> str:
 def _read_bronze(date: Optional[str] = None):
     entity_dir = os.path.join(_bronze_dir(), "sprint_trials")
     if date:
-        return CSVConnector().run(entity_dir, date=date, mode="exact")
-    return CSVConnector().run(entity_dir, mode="all")
+        return CSVConnector().run(entity_dir, date=date, mode="exact", sep=",")
+    return CSVConnector().run(entity_dir, mode="all", sep=",")
 
 
 class SprintTrialsFlow(BaseFlow):
@@ -170,7 +161,7 @@ class SprintTrialsFlow(BaseFlow):
             "_updated_at", sf.lit(datetime.now().isoformat())
         )
         row_count = normalized.count()
-        DeltaSink().run(normalized, table="silver.sprint_trials", mode="append")
+        DeltaSink().run(normalized, table="silver.sprint_trials", mode="overwrite")
         logger.info(f"[sprint_trials] Silver: {row_count} rows")
         return normalized
 
@@ -230,9 +221,6 @@ class SprintTrialsFlow(BaseFlow):
         return 0
 
 
-sprint_trials_etl_flow: Callable = SprintTrialsFlow()
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog="sprint_trials_etl", description="Sprint Trials medallion pipeline")
     parser.add_argument(
@@ -244,4 +232,4 @@ if __name__ == "__main__":
     parser.add_argument("--export", action="store_true", default=False)
     args = parser.parse_args()
 
-    sprint_trials_etl_flow(layers=args.layers, date=args.date, export=args.export)
+    SprintTrialsFlow()(layers=args.layers, date=args.date, export=args.export)

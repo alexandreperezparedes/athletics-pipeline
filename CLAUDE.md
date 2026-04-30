@@ -55,15 +55,16 @@ This is a **Medallion ETL pipeline** (Bronze → Silver → Gold) framework buil
 
 Cross-flow joins go through Spark catalog reads of `silver.athletes`; no flow ever writes outside its own namespace.
 
-Silver and Gold are written as Delta tables (`silver.<name>`, `gold.<name>`) into `data/warehouse/` via the Hive catalog in `data/metastore/`. Each layer adds `_layer` / `_*_at` metadata columns.
+Silver and Gold are written as Delta tables (`silver.<name>`, `gold.<name>`) into `data/warehouse/` via the Hive catalog in `data/metastore/`. Silver carries only `_updated_at` as pipeline-meta; Gold strips all pipeline-meta (Delta history is the lineage record).
 
 ### Key design decisions
 
-- **Connector abstraction** (`src/connectors/`): abstract `SourceConnector` / `SinkConnector` ABCs with concrete implementations for CSV, Excel, JSON, Delta, REST APIs (generic + Firebase). `get_connector()` / `get_sink()` factories select by name (note: unknown names silently fall back to CSV).
+- **Connector abstraction** (`src/connectors/`): abstract `SourceConnector` / `SinkConnector` ABCs with concrete implementations for CSV, Excel, JSON, Delta, and Firebase (Firestore). `RestApiConnector` is the abstract base for REST sources. Concrete connectors are imported directly — no string-keyed factory.
 - **Singleton SparkSession** (`src/utils/config.py` → `AppConfig`): one session per process, local[*] mode, Arrow optimization, Delta Lake extensions, Hive catalog with embedded Derby metastore. Access via `from src.utils.config import config; config.get_spark()`.
 - **Orchestration** (`src/orchestration/`): a single `BaseFlow` ABC pattern. Each flow subclasses `BaseFlow`, exposes `name` / `help` / `add_subparser` / `run`, and is auto-registered by `flows/__init__.py` for the CLI. `BaseFlow.dependants` is a list of `Dependant(factory, triggered_by_layer, layers_to_run)` declarations — when a flow finishes its `triggered_by_layer`, the cascade runs each dependant's listed layers. Prefect 3.x `@task` / `@flow` decorators are applied conditionally at import time when Prefect is installed.
-- **Generic Step library** (`src/etl/steps.py`): `CastStep`, `RenameStep`, `DeriveStep`, `ExplodeStep`, `ExplodeArrayStep`, `SplitArrayStep`, `UnpivotStep`, `LookupStep`, `AggregateStep`. The real pipelines compose these declaratively in `*/queries.py` rather than writing per-entity code. `LookupStep` reads a Spark catalog table (e.g. `silver.athletes`), normalizes the join key with `src/utils/text.py::normalize_name`, and projects a single right-side column (typically `athlete_id`) onto the input.
-- **Configuration** (`configs/config.yaml`): only `paths.*` and `export.formats` are consumed.
+- **Generic Step library** (`src/etl/steps.py`): `CastStep`, `RenameStep`, `DeriveStep`, `SelectStep`, `DropStep`, `FilterStep`, `ExplodeStep`, `ExplodeArrayStep`, `SplitArrayStep`, `UnpivotStep`, `UnionStep`, `NormalizeStep`, `LookupStep`, `AggregateStep`. The real pipelines compose these declaratively in `*/queries.py` rather than writing per-entity code. `LookupStep` reads a Spark catalog table (e.g. `silver.athletes`), normalizes the join key with the shared `_normalize_column` native-Spark expression (parity with `src/utils/text.py::normalize_name` for common Latin-script accents, no UDF), and projects a single right-side column (typically `athlete_id`) onto the input.
+- **Warehouse contract** (`src/orchestration/ddl/tables.py`): SQL DDL strings for every silver and gold table. The DDL package is the unique creator of catalog tables — `DeltaSink.run(table=...)` writes to the deterministic `data/warehouse/<schema>/<table>` path and rejects schema drift (no `overwriteSchema=true`). Run `uv run python -m src.orchestration.ddl` once after a fresh clone or `--reset`. Schema changes are paired with an `ALTER TABLE` in `evolution.py::CHANGES`. Bronze remains unstructured (files only).
+- **Configuration** (`configs/config.yaml`): only `paths.*` is consumed.
 
 ### PySpark version constraint
 

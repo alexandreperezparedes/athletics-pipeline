@@ -16,10 +16,3 @@ paths:
   # Support directories
   sample: "data/sample"
   logs: "logs"
-
-# Export settings
-export:
-  formats:
-    - csv
-    - excel
-    - json
