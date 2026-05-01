@@ -5,7 +5,7 @@ from loguru import logger
 
 from .base import SinkConnector
 
-_WAREHOUSE_DIR = (Path(__file__).resolve().parents[4] / "data" / "warehouse").as_posix()
+_WAREHOUSE_DIR = (Path(__file__).resolve().parents[3] / "data" / "warehouse").as_posix()
 
 
 class DeltaSink(SinkConnector):

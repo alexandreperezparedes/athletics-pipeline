@@ -302,6 +302,16 @@ class TestReadBronze:
         finally:
             etl_mod._bronze_dir = original_bronze_dir
 
+    def _run(self, spark, test_name, distance_map=None):
+        if distance_map is None:
+            distance_map = {"tabla": (-20, -10, 0)}
+        data = [("AthleteA", test_name, "2026/04/21", "1.0", "2.0", "")]
+        df = spark.createDataFrame(
+            data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
+        )
+        from src.orchestration.flows.sprint_trials.etl import _normalize_v2_format
+        return _normalize_v2_format(df, distance_map, lambda _: None).first()
+
     def test_reads_all_partitions_when_no_date_given(self, tmp_path, spark):
         import csv
         for partition_name, athlete in [("partition=20260418", "AthleteA"), ("partition=20260421", "AthleteB")]:
@@ -328,11 +338,46 @@ class TestReadBronze:
             etl_mod._bronze_dir = original_bronze_dir
 
 
+# The detailed embedded-distance tests live lower in the file (Ari-based
+# variants). Keep a single thorough test class — the duplicate above was
+# introduced by the merge. No behavior change required.
+
+    def test_two_number_format_no_split(self, spark):
+        row = self._run(spark, "Carrera lanzada 50-120", distance_map={})
+        assert row["start_distance"] == 50.0
+        assert row["split_distance"] is None
+        assert row["end_distance"] == 120.0
+
+    def test_two_number_format_short_sprint(self, spark):
+        row = self._run(spark, "Carrera 1-51", distance_map={})
+        assert row["start_distance"] == 1.0
+        assert row["split_distance"] is None
+        assert row["end_distance"] == 51.0
+
+    def test_three_number_format_still_works(self, spark):
+        row = self._run(spark, "Carrera lanzada 70-120-150", distance_map={})
+        assert row["start_distance"] == 70.0
+        assert row["split_distance"] == 120.0
+        assert row["end_distance"] == 150.0
+
+    def test_embedded_distance_stripped_from_test_name_two_numbers(self, spark):
+        row = self._run(spark, "Carrera lanzada 50-120", distance_map={})
+        assert row["test_name"] == "Carrera lanzada"
+
+    def test_embedded_distance_stripped_from_test_name_three_numbers(self, spark):
+        row = self._run(spark, "Carrera 0-30-60")
+        assert row["test_name"] == "Carrera"
+
+    def test_no_embedded_distance_test_name_unchanged(self, spark):
+        row = self._run(spark, "Carrera tabla standard")
+        assert row["test_name"] == "Carrera tabla standard"
+
+
 class TestNormalizeV2FormatEmbeddedDistances:
     def _run(self, spark, test_name, distance_map=None):
         if distance_map is None:
             distance_map = {"tabla": (-20, -10, 0)}
-        data = [("AthleteA", test_name, "2026/04/21", "1.0", "2.0", "")]
+        data = [("Ari", test_name, "2026/04/21", "1.0", "2.0", "")]
         df = spark.createDataFrame(
             data, ["Athlete", "Test", "Date", "Split", "Finish", "Comment"]
         )
@@ -374,36 +419,6 @@ class TestNormalizeV2FormatEmbeddedDistances:
         assert row["start_distance"] is None
         assert row["split_distance"] is None
         assert row["end_distance"] is None
-
-    def test_two_number_format_no_split(self, spark):
-        row = self._run(spark, "Carrera lanzada 50-120", distance_map={})
-        assert row["start_distance"] == 50.0
-        assert row["split_distance"] is None
-        assert row["end_distance"] == 120.0
-
-    def test_two_number_format_short_sprint(self, spark):
-        row = self._run(spark, "Carrera 1-51", distance_map={})
-        assert row["start_distance"] == 1.0
-        assert row["split_distance"] is None
-        assert row["end_distance"] == 51.0
-
-    def test_three_number_format_still_works(self, spark):
-        row = self._run(spark, "Carrera lanzada 70-120-150", distance_map={})
-        assert row["start_distance"] == 70.0
-        assert row["split_distance"] == 120.0
-        assert row["end_distance"] == 150.0
-
-    def test_embedded_distance_stripped_from_test_name_two_numbers(self, spark):
-        row = self._run(spark, "Carrera lanzada 50-120", distance_map={})
-        assert row["test_name"] == "Carrera lanzada"
-
-    def test_embedded_distance_stripped_from_test_name_three_numbers(self, spark):
-        row = self._run(spark, "Carrera 0-30-60")
-        assert row["test_name"] == "Carrera"
-
-    def test_no_embedded_distance_test_name_unchanged(self, spark):
-        row = self._run(spark, "Carrera tabla standard")
-        assert row["test_name"] == "Carrera tabla standard"
 
 
 class TestSprintTrialsGoldMetrics:

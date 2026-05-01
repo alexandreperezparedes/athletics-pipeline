@@ -70,6 +70,8 @@ Thumbs.db
 # Other
 _reverse_engineering/
 .claude/
+.agents/
+skills-lock.json
 # Git worktrees
 .worktrees/
 # Local dev scripts
