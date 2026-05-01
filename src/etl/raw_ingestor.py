@@ -10,22 +10,8 @@ from typing import List, Optional
 import pyspark.sql.functions as sf
 from loguru import logger
 
-try:
-    from ..utils.config import config
-    from ..utils.io import load_config
-    from ..connectors.sinks.delta import DeltaSink
-except Exception:
-    from src.utils.config import config          # type: ignore
-    from src.utils.io import load_config         # type: ignore
-    from src.connectors.sinks.delta import DeltaSink  # type: ignore
-
-
-def _default_raw_base() -> str:
-    return load_config("configs/config.yaml")["paths"]["raw"]
-
-
-def _default_bronze_base() -> str:
-    return load_config("configs/config.yaml")["paths"]["bronze"]
+from ..utils.config import config
+from ..connectors.sinks.delta import DeltaSink
 
 
 class RawFileIngestor:
@@ -41,8 +27,8 @@ class RawFileIngestor:
         log_table: str = "bronze.raw_ingestion_log",
     ) -> None:
         self._source = source
-        self._raw_dir = Path(raw_base or _default_raw_base()) / source
-        self._bronze_dir = Path(bronze_base or _default_bronze_base()) / source
+        self._raw_dir = Path(raw_base or config.paths["raw"]) / source
+        self._bronze_dir = Path(bronze_base or config.paths["bronze"]) / source
         self._log_table = log_table
         self._spark = config.get_spark()
 
@@ -67,14 +53,14 @@ class RawFileIngestor:
                 continue
 
             dest = self._copy_to_bronze(file_path, partition_date)
-            row_count = self._count_rows(dest)
+            byte_size = os.path.getsize(dest)
             log_entries.append({
                 "source": self._source,
                 "file_name": file_path.name,
                 "file_hash": file_hash,
                 "ingested_at": datetime.now().isoformat(),
                 "partition_date": partition_date,
-                "row_count": row_count,
+                "byte_size": byte_size,
             })
             new_paths.append(str(dest))
             logger.info(f"[{self._source}] Ingested: {file_path.name} → {dest}")
@@ -119,11 +105,6 @@ class RawFileIngestor:
         shutil.copy2(src, dest)
         return dest
 
-    def _count_rows(self, path: Path) -> int:
-        with open(path, "rb") as f:
-            lines = f.readlines()
-        return max(len(lines) - 1, 0)
-
     def _append_to_log(self, entries: List[dict]) -> None:
         from pyspark.sql.types import LongType, StringType, StructField, StructType
         schema = StructType([
@@ -132,7 +113,7 @@ class RawFileIngestor:
             StructField("file_hash",      StringType(), True),
             StructField("ingested_at",    StringType(), True),
             StructField("partition_date", StringType(), True),
-            StructField("row_count",      LongType(),   True),
+            StructField("byte_size",      LongType(),   True),
         ])
         df = self._spark.createDataFrame(entries, schema=schema)
         DeltaSink().run(df, table=self._log_table, mode="append")

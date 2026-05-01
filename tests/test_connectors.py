@@ -1,14 +1,15 @@
-"""Unit tests for connectors and ingestion helpers.
+"""Unit tests for connectors.
 
-Tests the `CSVConnector`, `ExcelConnector`, `ingest_via_connector` helper,
-and `SinkConnector._resolve_path` partitioning logic.
+Tests the `CSVConnector`, `ExcelConnector`, and
+`SinkConnector._resolve_path` partitioning logic.
 
 """
 from pathlib import Path
-from src.connectors import get_connector
-from src.connectors.sources import CSVConnector, DeltaConnector, ExcelConnector
+
+import pytest
+
+from src.connectors.sources import CSVConnector, ExcelConnector
 from src.connectors.sinks.base import SinkConnector, _DEFAULT_PARTITIONS
-from src.etl.ingest import ingest_via_connector
 
 
 # Minimal concrete subclass for testing the base helper
@@ -20,8 +21,12 @@ class _StubSink(SinkConnector):
 _stub_sink = _StubSink()
 
 
-def test_csv_connector_reads_sample():
-    sample = Path(__file__).parent.parent / "data" / "sample" / "athletes_sample.csv"
+def test_csv_connector_reads_sample(tmp_path):
+    sample = tmp_path / "athletes_sample.csv"
+    sample.write_text(
+        "id,name,lastname\n101,Sample,Athlete\n102,Test,Runner\n",
+        encoding="utf-8",
+    )
     connector = CSVConnector()
     df = connector.run(str(sample))
 
@@ -30,6 +35,26 @@ def test_csv_connector_reads_sample():
     assert '_ingest_timestamp' in df.columns
     # basic expected column
     assert 'id' in df.columns
+
+
+def test_csv_connector_empty_partition_raises(tmp_path):
+    from src.connectors.sources.csv import CSVConnector
+    partition = tmp_path / "partition=20260101"
+    partition.mkdir(parents=True)
+    with pytest.raises(FileNotFoundError, match="No CSV files"):
+        CSVConnector().run(str(tmp_path), mode="latest")
+
+
+def test_csv_connector_directory_attaches_source_file(tmp_path):
+    from src.connectors.sources.csv import CSVConnector
+    partition = tmp_path / "partition=20260101"
+    partition.mkdir(parents=True)
+    (partition / "a.csv").write_text("col1,col2\n1,2\n", encoding="utf-8")
+    (partition / "b.csv").write_text("col1,col2\n3,4\n", encoding="utf-8")
+    df = CSVConnector().run(str(tmp_path), mode="latest")
+    assert "_source_file" in df.columns
+    files_in_df = {row["_source_file"] for row in df.collect()}
+    assert files_in_df == {"a.csv", "b.csv"}
 
 
 def test_excel_connector_reads_tmp_excel(tmp_path):
@@ -53,29 +78,6 @@ def test_excel_connector_reads_tmp_excel(tmp_path):
     assert '_ingest_timestamp' in df.columns
     # original data present
     assert 'a' in df.columns and 'b' in df.columns
-
-
-def test_get_connector_factory():
-    c1 = get_connector('csv')
-    assert isinstance(c1, CSVConnector)
-
-    c2 = get_connector('excel')
-    assert isinstance(c2, ExcelConnector)
-
-    c3 = get_connector('delta')
-    assert isinstance(c3, DeltaConnector)
-
-
-def test_ingest_via_connector_no_write():
-    # Use sample CSV and don't write to bronze to avoid side-effects
-    sample = Path(__file__).parent.parent / "data" / "sample" / "athletes_sample.csv"
-    df = ingest_via_connector(str(sample), 'athletes', connector='csv', write=False)
-
-    assert df.count() > 0
-    assert '_layer' in df.columns
-    # Check first row has bronze layer
-    first_row = df.select('_layer').first()
-    assert first_row['_layer'] == 'bronze'
 
 
 def test_resolve_path_no_partitions():

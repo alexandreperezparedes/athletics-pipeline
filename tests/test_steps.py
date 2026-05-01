@@ -12,6 +12,7 @@ from src.etl.steps import (
     ColumnSpec, ExplodeStep,
     AggSpec, AggregateStep,
     DerivedSpec, DeriveStep,
+    RenameStep,
 )
 
 
@@ -96,6 +97,28 @@ class TestAggregateStep:
         assert result.first()["mean"] == 1.5
 
 
+class TestRenameStep:
+    def test_renames_columns(self, spark):
+        df = spark.createDataFrame([(1, "a")], ["old_name", "other"])
+        step = RenameStep({"old_name": "new_name"})
+        result = step.run(df, "any")
+        assert "new_name" in result.columns
+        assert "old_name" not in result.columns
+        assert "other" in result.columns
+
+    def test_renames_multiple_columns(self, spark):
+        df = spark.createDataFrame([(1, 2)], ["a", "b"])
+        step = RenameStep({"a": "x", "b": "y"})
+        result = step.run(df, "any")
+        assert result.columns == ["x", "y"]
+
+    def test_preserves_values(self, spark):
+        df = spark.createDataFrame([(42,)], ["old"])
+        step = RenameStep({"old": "new"})
+        result = step.run(df, "any")
+        assert result.first()["new"] == 42
+
+
 class TestDeriveStep:
     def test_adds_derived_column(self, spark):
         df = spark.createDataFrame([(10.0, 8.0)], ["current", "previous"])
@@ -103,3 +126,68 @@ class TestDeriveStep:
         result = step.run(df, "any")
         assert "diff" in result.columns
         assert result.first()["diff"] == 2.0
+
+
+class TestExplodeArrayStep:
+    def test_explodes_flat_array_into_rows(self, spark):
+        from src.etl.steps import ExplodeArrayStep
+        df = spark.createDataFrame(
+            [(1, ["a", "b", "c"]), (2, ["d"])],
+            ["id", "items"],
+        )
+        step = ExplodeArrayStep(source="items", alias="item")
+        result = step.run(df, "any")
+        rows = sorted(result.collect(), key=lambda r: (r["id"], r["item"]))
+        assert len(rows) == 4
+        assert rows[0]["id"] == 1 and rows[0]["item"] == "a"
+        assert rows[3]["id"] == 2 and rows[3]["item"] == "d"
+        assert "items" not in result.columns
+
+    def test_explodes_drops_null_arrays(self, spark):
+        from pyspark.sql.types import ArrayType, StringType, StructField, StructType
+        from src.etl.steps import ExplodeArrayStep
+        schema = StructType([
+            StructField("id",    StringType(),                     True),
+            StructField("items", ArrayType(StringType()),          True),
+        ])
+        df = spark.createDataFrame([("x", ["a"]), ("y", None)], schema)
+        step = ExplodeArrayStep(source="items", alias="item")
+        result = step.run(df, "any")
+        rows = result.collect()
+        assert len(rows) == 1
+        assert rows[0]["id"] == "x"
+
+
+class TestUnpivotStep:
+    def test_unpivots_wide_to_long(self, spark):
+        from src.etl.steps import UnpivotStep
+        df = spark.createDataFrame(
+            [(1, "alex", "smith")],
+            ["id", "name", "lastname"],
+        )
+        step = UnpivotStep(
+            id_columns=["id"],
+            value_columns=["name", "lastname"],
+            var_name="alias_source",
+            value_name="alias",
+        )
+        result = step.run(df, "any")
+        rows = sorted(result.collect(), key=lambda r: r["alias_source"])
+        assert len(rows) == 2
+        assert rows[0]["id"] == 1 and rows[0]["alias_source"] == "lastname" and rows[0]["alias"] == "smith"
+        assert rows[1]["id"] == 1 and rows[1]["alias_source"] == "name" and rows[1]["alias"] == "alex"
+
+    def test_unpivots_preserves_id_columns(self, spark):
+        from src.etl.steps import UnpivotStep
+        df = spark.createDataFrame(
+            [(1, "F", "alex", "smith")],
+            ["id", "gender", "name", "lastname"],
+        )
+        step = UnpivotStep(
+            id_columns=["id", "gender"],
+            value_columns=["name", "lastname"],
+        )
+        result = step.run(df, "any")
+        rows = result.collect()
+        assert len(rows) == 2
+        assert all(r["gender"] == "F" for r in rows)

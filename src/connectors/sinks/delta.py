@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import List, Optional, Union
 from pyspark.sql import DataFrame
 from loguru import logger
+
 from .base import SinkConnector
 
 _WAREHOUSE_DIR = (Path(__file__).resolve().parents[4] / "data" / "warehouse").as_posix()
@@ -10,9 +11,16 @@ _WAREHOUSE_DIR = (Path(__file__).resolve().parents[4] / "data" / "warehouse").as
 class DeltaSink(SinkConnector):
     """Writes a Spark DataFrame as a Delta Lake table.
 
-    Supports two modes:
-    - Named table: pass ``table="schema.table_name"`` — written to the warehouse path.
-    - Path: pass ``destination="/some/path"`` — written directly to that path.
+    Two modes:
+    - Named table: ``table="schema.table_name"`` — written to the deterministic
+                   warehouse path ``data/warehouse/<schema>/<table>``. The table
+                   is registered in the Hive catalog if not already present;
+                   tables.py + the DDL package own the canonical schema.
+    - Path: ``destination="/some/path"`` — direct path write. No catalog touch.
+
+    Schema drift is rejected: this sink does NOT pass overwriteSchema=true.
+    If the DataFrame schema doesn't match the registered table, Delta fails
+    the write. Run `python -m src.orchestration.ddl --evolution` to migrate.
     """
 
     def run(
@@ -33,8 +41,6 @@ class DeltaSink(SinkConnector):
             schema, table_name = table.rsplit(".", 1) if "." in table else ("default", table)
             path = f"{_WAREHOUSE_DIR}/{schema}/{table_name}"
             writer = df.write.format("delta").mode(mode)
-            if mode == "overwrite":
-                writer = writer.option("overwriteSchema", "true")
             if cols:
                 writer = writer.partitionBy(cols)
             writer.save(path)
@@ -43,12 +49,12 @@ class DeltaSink(SinkConnector):
             spark.sql(
                 f"CREATE TABLE IF NOT EXISTS {table} USING DELTA LOCATION '{path}'"
             )
-            logger.info(f"DeltaSink wrote {df.count()} records to table {table} ({path})")
+            logger.info(f"DeltaSink wrote to table {table}")
             return table
 
         writer = df.write.format("delta").mode(mode)
         if cols:
             writer = writer.partitionBy(cols)
         writer.save(destination)
-        logger.info(f"DeltaSink wrote {df.count()} records to {destination}")
+        logger.info(f"DeltaSink wrote to {destination}")
         return destination

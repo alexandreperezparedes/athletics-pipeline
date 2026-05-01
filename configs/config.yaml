@@ -6,46 +6,13 @@ paths:
 
   # Bronze: Raw data as-is from source
   bronze: "data/bronze"
-  
+
   # Silver: Validated and cleaned data
   silver: "data/silver"
-  
+
   # Gold: Enriched and business-ready data
   gold: "data/gold"
-  
+
   # Support directories
   sample: "data/sample"
   logs: "logs"
-
-# Schema configuration
-schema:
-  path: "configs/schema.json"
-  validate_on_ingest: true
-
-# Logging configuration
-logging:
-  level: "INFO"
-  format: "{time:YYYY-MM-DD HH:mm:ss} | {level} | {message}"
-  rotation: "10 MB"
-  retention: "30 days"
-
-# Data processing
-processing:
-  chunk_size: 10000
-  encoding: "utf-8"
-  date_format: "%Y-%m-%d"
-  
-# Export settings
-export:
-  formats:
-    - csv
-    - excel
-    - json
-  include_metadata: true
-  compress: false
-
-# Validation rules
-validation:
-  allow_null_values: false
-  strict_mode: true
-  error_threshold: 0.05  # 5% max error rate

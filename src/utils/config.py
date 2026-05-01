@@ -38,6 +38,7 @@ class AppConfig:
     def __init__(self):
         if not hasattr(self, "_initialized"):
             self._initialized = True
+            self._pipeline_config = None
             self.SPARK = None
             self.SPARK_APP_NAME = "AthleticsPipeline"
             self.SPARK_MASTER = "local[*]"
@@ -52,14 +53,17 @@ class AppConfig:
             }
             self._spark_config_applied = False
 
-    def load_from_yaml(self, path):
-        with open(path, "r") as f:
-            config = yaml.safe_load(f)
-        self.SPARK_APP_NAME = config.get("app_name", self.SPARK_APP_NAME)
-        self.SPARK_MASTER = config.get("master", self.SPARK_MASTER)
-        spark_conf = config.get("spark_config", {})
-        for k, v in spark_conf.items():
-            self.SPARK_CONFIG[k] = v
+    @property
+    def pipeline_config(self) -> dict:
+        if self._pipeline_config is None:
+            _config_path = _PROJECT_ROOT / "configs" / "config.yaml"
+            with open(_config_path, "r") as f:
+                self._pipeline_config = yaml.safe_load(f)
+        return self._pipeline_config
+
+    @property
+    def paths(self) -> dict:
+        return self.pipeline_config["paths"]
 
     def get_spark(self):
         if self.SPARK:

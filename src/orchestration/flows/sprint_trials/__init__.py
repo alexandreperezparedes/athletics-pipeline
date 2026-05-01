@@ -1,0 +1,1 @@
+"""Sprint trials medallion pipeline."""
