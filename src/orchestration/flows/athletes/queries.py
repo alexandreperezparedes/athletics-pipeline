@@ -44,6 +44,7 @@ ATHLETES_STEPS: dict = {
                     SelectStep(["id", "alias", "alias_source"]),
                 ],
             ]),
+            CastStep([CastSpec("id", "integer")]),
             NormalizeStep(source="alias", alias="alias_normalized"),
             RenameStep({"id": "athlete_id"}),
         ],
