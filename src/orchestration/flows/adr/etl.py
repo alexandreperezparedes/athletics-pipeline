@@ -124,6 +124,7 @@ class AdrFlow(BaseFlow):
         layers: Optional[List[str]] = None,
         date: Optional[str] = None,
         export: bool = False,
+        export_profile: Optional[str] = None,
     ) -> Dict[str, Dict[str, Any]]:
         _user        = user     or os.environ.get("adr_user", "")
         _password    = password or os.environ.get("adr_password", "")
@@ -146,10 +147,10 @@ class AdrFlow(BaseFlow):
                 gold_df = self.task_gold(source, collection)
 
             if export and gold_df is not None and not gold_df.isEmpty():
-                gold_path = config.paths["gold"]
-                dest = os.path.join(gold_path, "adr", collection, f"{collection}_final")
+                base_export_dir = config.get_export_path(f"adr/{collection}", profile=export_profile)
+                dest = os.path.join(base_export_dir, f"{collection}_final")
                 JSONSink().run(gold_df, dest)
-                logger.info(f"[{collection}] exported Gold to JSON: {dest}")
+                logger.info(f"[{collection}] exported Gold to JSON: {dest} (profile={export_profile or config.export_profile})")
 
             results[collection] = {
                 "bronze": bronze_path,
@@ -171,6 +172,11 @@ class AdrFlow(BaseFlow):
         p.add_argument("--user", default=None)
         p.add_argument("--password", default=None)
         p.add_argument("--export", action="store_true", default=False)
+        p.add_argument(
+            "--export-profile", dest="export_profile", default=None,
+            choices=["sample", "real"], metavar="PROFILE",
+            help="Export profile (sample or real). Defaults to config.yaml setting.",
+        )
         p.set_defaults(func=self._run_from_args)
 
     def _run_from_args(self, args: argparse.Namespace) -> int:
@@ -181,6 +187,7 @@ class AdrFlow(BaseFlow):
             user=args.user,
             password=args.password,
             export=args.export,
+            export_profile=args.export_profile,
         )
         return 0
 
@@ -199,6 +206,11 @@ if __name__ == "__main__":
     parser.add_argument("--user", default=None)
     parser.add_argument("--password", default=None)
     parser.add_argument("--export", action="store_true", default=False)
+    parser.add_argument(
+        "--export-profile", dest="export_profile", default=None,
+        choices=["sample", "real"], metavar="PROFILE",
+        help="Export profile (sample or real). Defaults to config.yaml setting.",
+    )
     args = parser.parse_args()
 
     AdrFlow()(
@@ -208,4 +220,5 @@ if __name__ == "__main__":
         user=args.user,
         password=args.password,
         export=args.export,
+        export_profile=args.export_profile,
     )
