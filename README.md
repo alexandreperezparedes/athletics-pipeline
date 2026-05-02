@@ -117,6 +117,22 @@ uv run python -m src.orchestration.flows adr --collections encoder_sessions
 uv run python -m src.orchestration.flows adr --layer silver gold --date 20260101
 ```
 
+### Export sync
+```powershell
+# Step 1: export a flow to the configured profile path
+uv run python -m src.orchestration.flows athletes --layer gold --export
+uv run python -m src.orchestration.flows sprint-trials --layer gold --export
+uv run python -m src.orchestration.flows adr --layer gold --export
+
+# Step 2: publish one export profile to the website
+uv run python -m src.orchestration.flows export-sync --profile sample
+uv run python -m src.orchestration.flows export-sync --profile real
+```
+
+`--profile` is only used by `export-sync`. The ETL `--export` flag writes to the profile path configured in `configs/config.yaml`.
+
+If sync fails because exports are missing, run the ETL export step first.
+
 ### Catalog DDL
 ```powershell
 uv run python -m src.orchestration.ddl              # create silver / gold databases

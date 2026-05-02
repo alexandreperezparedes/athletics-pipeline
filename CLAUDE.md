@@ -23,12 +23,13 @@ uv run python -m src.orchestration.flows sprint-trials --layer silver gold --dat
 uv run python -m src.orchestration.flows adr
 uv run python -m src.orchestration.flows adr --collections encoder_sessions
 
-# Export from ETL (uses configured default export path)
+# Export from ETL (writes to the configured export profile path)
 uv run python -m src.orchestration.flows athletes --layer gold --export
 uv run python -m src.orchestration.flows sprint-trials --layer gold --export
 uv run python -m src.orchestration.flows adr --layer gold --export
 
 # Sync exports to website (2-step: export to profile, then sync to website)
+# `--profile` applies only to export-sync
 uv run python -m src.orchestration.flows export-sync --profile sample
 uv run python -m src.orchestration.flows export-sync --profile real
 
