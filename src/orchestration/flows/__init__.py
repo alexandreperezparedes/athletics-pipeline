@@ -6,6 +6,7 @@ Flow catalog
     athletes_etl       src/orchestration/flows/athletes/etl.py
     sprint_trials_etl  src/orchestration/flows/sprint_trials/etl.py
     adr_etl            src/orchestration/flows/adr/etl.py
+    export_sync        src/orchestration/flows/export_sync/etl.py
 
 Usage
 -----
@@ -14,6 +15,7 @@ Usage
     uv run python -m src.orchestration.flows sprint-trials --layer silver gold --date 20251117
     uv run python -m src.orchestration.flows adr
     uv run python -m src.orchestration.flows adr --collections progress
+    uv run python -m src.orchestration.flows export-sync --profile real
 """
 from __future__ import annotations
 
@@ -24,9 +26,10 @@ from ..core.base_flow import BaseFlow
 from .athletes.etl import AthletesFlow
 from .adr.etl import AdrFlow
 from .sprint_trials.etl import SprintTrialsFlow
+from .export_sync.etl import ExportSyncFlow
 
 
-_REGISTRY: List[BaseFlow] = [AthletesFlow(), SprintTrialsFlow(), AdrFlow()]
+_REGISTRY: List[BaseFlow] = [AthletesFlow(), SprintTrialsFlow(), AdrFlow(), ExportSyncFlow()]
 
 
 def main(argv: Optional[list] = None) -> int:
