@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Athletics — gold tables</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; background: #f7f6f3; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    /* Theming variables — overridden per artboard via [data-theme] / [data-density] / inline accent */
+    :root {
+      --font: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    }
+    [data-theme="light"] {
+      --bg: #ffffff;
+      --bg-soft: #f6f5f2;
+      --fg: #18181b;
+      --muted: #71717a;
+      --border: #e7e5e0;
+      --good: #16a34a;
+      --bad: #dc2626;
+    }
+    [data-theme="dark"] {
+      --bg: #0d0d0f;
+      --bg-soft: #18181b;
+      --fg: #fafafa;
+      --muted: #71717a;
+      --border: #27272a;
+      --good: #22c55e;
+      --bad: #ef4444;
+    }
+    [data-density="compact"] { font-size: 13px; }
+    [data-density="regular"] { font-size: 14px; }
+    [data-density="comfy"]   { font-size: 15px; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+  <script type="text/babel" src="design-canvas.jsx"></script>
+  <script type="text/babel" src="tweaks-panel.jsx"></script>
+  <script type="text/babel" src="lib.jsx"></script>
+  <script type="text/babel" src="coach.jsx"></script>
+  <script type="text/babel" src="explorer.jsx"></script>
+
+  <script type="text/babel">
+    const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
+      "theme": "light",
+      "density": "compact",
+      "accent": "#f59e0b",
+      "showCanvas": true
+    }/*EDITMODE-END*/;
+
+    function Themed({ accent, theme, density, children, width, height }) {
+      return (
+        <div data-theme={theme} data-density={density}
+             style={{ width, height, overflow: 'hidden', background: 'var(--bg)' }}>
+          {children}
+        </div>
+      );
+    }
+
+    function App() {
+      const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
+
+      return (
+        <DataProvider>
+          {t.showCanvas ? (
+            <DesignCanvas>
+              <DCSection id="views" title="Athletics — gold tables"
+                subtitle="Two ways to look at your pipeline output. Click an artboard to focus, drag to reorder.">
+                <DCArtboard id="coach" label="A · Coach Dashboard — athlete-centric trends" width={1180} height={780}>
+                  <Themed theme={t.theme} density={t.density} width={1180} height={780}>
+                    <CoachDashboard accent={t.accent} density={t.density} />
+                  </Themed>
+                </DCArtboard>
+                <DCArtboard id="explorer" label="B · Data Explorer — pivot, filter, sort" width={1180} height={780}>
+                  <Themed theme={t.theme} density={t.density} width={1180} height={780}>
+                    <DataExplorer accent={t.accent} density={t.density} />
+                  </Themed>
+                </DCArtboard>
+                <DCPostIt top={-12} right={60} rotate={2.5} width={210}>
+                  Mock data · matches your gold schemas. Drop your own JSON in <code style={{fontFamily:'monospace'}}>data/</code> to wire it up.
+                </DCPostIt>
+              </DCSection>
+            </DesignCanvas>
+          ) : (
+            <Themed theme={t.theme} density={t.density} width="100vw" height="100vh">
+              <CoachDashboard accent={t.accent} density={t.density} />
+            </Themed>
+          )}
+
+          <TweaksPanel title="Tweaks">
+            <TweakSection label="Theme" />
+            <TweakRadio label="Mode" value={t.theme}
+              options={['light', 'dark']}
+              onChange={(v) => setTweak('theme', v)} />
+            <TweakRadio label="Density" value={t.density}
+              options={['compact', 'regular', 'comfy']}
+              onChange={(v) => setTweak('density', v)} />
+            <TweakColor label="Accent" value={t.accent}
+              onChange={(v) => setTweak('accent', v)} />
+            <TweakSection label="Layout" />
+            <TweakToggle label="Show canvas (both views)"
+              value={t.showCanvas}
+              onChange={(v) => setTweak('showCanvas', v)} />
+            <TweakSection label="Accent presets" />
+            <div style={{ display: 'flex', gap: 6 }}>
+              {['#10b981','#3b82f6','#f59e0b','#ef4444','#8b5cf6','#0ea5e9','#18181b'].map((c) => (
+                <button key={c} onClick={() => setTweak('accent', c)}
+                  style={{ width: 22, height: 22, borderRadius: 5, border: t.accent === c ? '2px solid #18181b' : '1px solid rgba(0,0,0,.12)', background: c, cursor: 'pointer', padding: 0 }} />
+              ))}
+            </div>
+          </TweaksPanel>
+        </DataProvider>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
