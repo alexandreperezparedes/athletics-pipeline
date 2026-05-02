@@ -17,6 +17,7 @@ from loguru import logger
 from ...core.base_flow import BaseFlow, ALL_LAYERS
 from ....connectors.sources.csv import CSVConnector
 from ....connectors.sinks.delta import DeltaSink
+from ....connectors.sinks.json import JSONSink
 from ....etl.raw_ingestor import RawFileIngestor
 from ....utils.config import config
 
@@ -134,6 +135,12 @@ class AthletesFlow(BaseFlow):
 
         if "gold" in _layers:
             gold_df = self.task_gold(date, bronze_base)
+
+        if export and gold_df is not None and not getattr(gold_df, "isEmpty", lambda: gold_df.rdd.isEmpty())():
+            base_export_dir = config.get_export_path("athletes")
+            dest = os.path.join(base_export_dir, "athletes_final")
+            JSONSink().run(gold_df, dest)
+            logger.info(f"[athletes] exported Gold to JSON: {dest} (profile={config.export_profile})")
 
         logger.info(f"[athletes] layers {sorted(_layers)} complete")
         return {"bronze": bronze_paths, "silver": silver_df, "gold": gold_df}

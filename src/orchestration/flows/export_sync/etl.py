@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -138,15 +140,29 @@ class ExportSyncFlow(BaseFlow):
         website_data_dir.mkdir(parents=True, exist_ok=True)
         logger.info(f"[export-sync] target website data dir: {website_data_dir}")
 
-        for entity_name, _source_path, data, output_name in plans:
-            output_path = website_data_dir / output_name
-            with open(output_path, "w", encoding="utf-8") as dst:
-                json.dump(data, dst, ensure_ascii=False, indent=2)
+        staged_dir = website_data_dir / ".export-sync-staging"
+        if staged_dir.exists():
+            shutil.rmtree(staged_dir)
+        staged_dir.mkdir(parents=True, exist_ok=True)
 
-            results[entity_name] = str(output_path)
-            logger.info(
-                f"[export-sync] {entity_name} → {output_name}: {len(data) if isinstance(data, list) else 1} record(s)"
-            )
+        try:
+            for entity_name, _source_path, data, output_name in plans:
+                staged_output_path = staged_dir / output_name
+                with open(staged_output_path, "w", encoding="utf-8") as dst:
+                    json.dump(data, dst, ensure_ascii=False, indent=2)
+
+            for entity_name, _source_path, data, output_name in plans:
+                staged_output_path = staged_dir / output_name
+                output_path = website_data_dir / output_name
+                os.replace(staged_output_path, output_path)
+
+                results[entity_name] = str(output_path)
+                logger.info(
+                    f"[export-sync] {entity_name} → {output_name}: {len(data) if isinstance(data, list) else 1} record(s)"
+                )
+        finally:
+            if staged_dir.exists():
+                shutil.rmtree(staged_dir, ignore_errors=True)
 
         logger.info(f"[export-sync] profile={profile}: synced {len(results)} entities to {website_data_dir}")
         return results

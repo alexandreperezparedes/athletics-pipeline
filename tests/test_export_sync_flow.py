@@ -215,3 +215,42 @@ class TestExportSyncFlowRun:
 
         assert not (repo_root / "website" / "data" / "athletes.json").exists()
         assert not (repo_root / "website" / "data" / "sprint_trials.json").exists()
+
+    def test_run_does_not_leave_partial_outputs_when_a_write_fails(self, tmp_path, monkeypatch):
+        repo_root = tmp_path / "repo"
+        profile_dir = repo_root / "data" / "sample"
+        self._seed_exports(profile_dir, [
+            ("athletes", "athletes_final"),
+            ("sprint_trials", "sprint_trials_final"),
+        ])
+
+        monkeypatch.setattr(export_sync, "_project_root", lambda: repo_root)
+        monkeypatch.setattr(export_sync.config, "get_export_path", lambda e, profile: str(profile_dir / e))
+        monkeypatch.setattr(
+            export_sync,
+            "SYNC_MAPPING",
+            {
+                ("athletes", "athletes_final"): "athletes.json",
+                ("sprint_trials", "sprint_trials_final"): "sprint_trials.json",
+            },
+        )
+
+        original_dump = export_sync.json.dump
+        call_count = {"value": 0}
+
+        def boom_on_second_dump(*args, **kwargs):
+            call_count["value"] += 1
+            if call_count["value"] == 2:
+                raise RuntimeError("simulated upload failure")
+            return original_dump(*args, **kwargs)
+
+        monkeypatch.setattr(export_sync.json, "dump", boom_on_second_dump)
+
+        flow = ExportSyncFlow()
+
+        with pytest.raises(RuntimeError):
+            flow.run(profile="sample")
+
+        website_dir = repo_root / "website" / "data"
+        assert not (website_dir / "athletes.json").exists()
+        assert not (website_dir / "sprint_trials.json").exists()

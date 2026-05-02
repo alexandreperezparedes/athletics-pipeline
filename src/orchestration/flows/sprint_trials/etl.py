@@ -214,7 +214,6 @@ class SprintTrialsFlow(BaseFlow):
         layers: Optional[List[str]] = None,
         date: Optional[str] = None,
         export: bool = False,
-        export_profile: Optional[str] = None,
     ) -> Dict[str, Any]:
         _layers = set(layers or ALL_LAYERS)
         bronze_paths = silver_df = gold_df = None
@@ -230,10 +229,10 @@ class SprintTrialsFlow(BaseFlow):
             gold_df = self.task_gold(source)
 
         if export and gold_df is not None and not getattr(gold_df, "isEmpty", lambda: gold_df.rdd.isEmpty())():
-            base_export_dir = config.get_export_path("sprint_trials", profile=export_profile)
+            base_export_dir = config.get_export_path("sprint_trials")
             dest = os.path.join(base_export_dir, "sprint_trials_final")
             JSONSink().run(gold_df, dest)
-            logger.info(f"[sprint_trials] exported Gold to JSON: {dest} (profile={export_profile or config.export_profile})")
+            logger.info(f"[sprint_trials] exported Gold to JSON: {dest} (profile={config.export_profile})")
 
         logger.info(f"[sprint_trials] layers {sorted(_layers)} complete")
         return {"bronze": bronze_paths, "silver": silver_df, "gold": gold_df}
@@ -247,15 +246,10 @@ class SprintTrialsFlow(BaseFlow):
         )
         p.add_argument("--date", default=None, help="Bronze partition date YYYYMMDD")
         p.add_argument("--export", action="store_true", default=False)
-        p.add_argument(
-            "--export-profile", dest="export_profile", default=None,
-            choices=["sample", "real"], metavar="PROFILE",
-            help="Export profile (sample or real). Defaults to config.yaml setting.",
-        )
         p.set_defaults(func=self._run_from_args)
 
     def _run_from_args(self, args: argparse.Namespace) -> int:
-        self.run(layers=args.layers, date=args.date, export=args.export, export_profile=args.export_profile)
+        self.run(layers=args.layers, date=args.date, export=args.export)
         return 0
 
 
@@ -268,11 +262,6 @@ if __name__ == "__main__":
     )
     parser.add_argument("--date", default=None, help="Bronze partition date YYYYMMDD (silver/gold only)")
     parser.add_argument("--export", action="store_true", default=False)
-    parser.add_argument(
-        "--export-profile", dest="export_profile", default=None,
-        choices=["sample", "real"], metavar="PROFILE",
-        help="Export profile (sample or real). Defaults to config.yaml setting.",
-    )
     args = parser.parse_args()
 
-    SprintTrialsFlow()(layers=args.layers, date=args.date, export=args.export, export_profile=args.export_profile)
+    SprintTrialsFlow()(layers=args.layers, date=args.date, export=args.export)
