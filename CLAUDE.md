@@ -24,9 +24,13 @@ uv run python -m src.orchestration.flows adr
 uv run python -m src.orchestration.flows adr --collections encoder_sessions
 
 # Export with profile selection (default: sample)
-uv run python -m src.orchestration.flows sprint-trials --layer gold --export --export-profile sample
+uv run python -m src.orchestration.flows athletes --layer gold --export --export-profile sample
 uv run python -m src.orchestration.flows sprint-trials --layer gold --export --export-profile real
 uv run python -m src.orchestration.flows adr --layer gold --export --export-profile real
+
+# Sync exports to website (2-step: export to profile, then sync to website)
+uv run python -m src.orchestration.flows export-sync --profile sample
+uv run python -m src.orchestration.flows export-sync --profile real
 
 # Catalog DDL (create silver/gold databases, evolve schemas, reset)
 uv run python -m src.orchestration.ddl
@@ -69,7 +73,7 @@ Silver and Gold are written as Delta tables (`silver.<name>`, `gold.<name>`) int
 - **Orchestration** (`src/orchestration/`): a single `BaseFlow` ABC pattern. Each flow subclasses `BaseFlow`, exposes `name` / `help` / `add_subparser` / `run`, and is auto-registered by `flows/__init__.py` for the CLI. `BaseFlow.dependants` is a list of `Dependant(factory, triggered_by_layer, layers_to_run)` declarations — when a flow finishes its `triggered_by_layer`, the cascade runs each dependant's listed layers. Prefect 3.x `@task` / `@flow` decorators are applied conditionally at import time when Prefect is installed.
 - **Generic Step library** (`src/etl/steps.py`): `CastStep`, `RenameStep`, `DeriveStep`, `SelectStep`, `DropStep`, `FilterStep`, `ExplodeStep`, `ExplodeArrayStep`, `SplitArrayStep`, `UnpivotStep`, `UnionStep`, `NormalizeStep`, `LookupStep`, `AggregateStep`. The real pipelines compose these declaratively in `*/queries.py` rather than writing per-entity code. `LookupStep` reads a Spark catalog table (e.g. `silver.athletes`), normalizes the join key with the shared `_normalize_column` native-Spark expression (parity with `src/utils/text.py::normalize_name` for common Latin-script accents, no UDF), and projects a single right-side column (typically `athlete_id`) onto the input.
 - **Warehouse contract** (`src/orchestration/ddl/tables.py`): SQL DDL strings for every silver and gold table. The DDL package is the unique creator of catalog tables — `DeltaSink.run(table=...)` writes to the deterministic `data/warehouse/<schema>/<table>` path and rejects schema drift (no `overwriteSchema=true`). Run `uv run python -m src.orchestration.ddl` once after a fresh clone or `--reset`. Schema changes are paired with an `ALTER TABLE` in `evolution.py::CHANGES`. Bronze remains unstructured (files only).
-- **Configuration** (`configs/config.yaml`): `paths.*` defines Bronze/Gold directories; `export_profile` (default: `sample`) selects export destination; `exports` maps profile names to output paths (`sample: "website/data/sample"`, `real: "website/data/real"`). Use `--export-profile` CLI flag to override the default profile for exports.
+- **Configuration** (`configs/config.yaml`): `paths.*` defines Bronze/Gold directories; `export_profile` (default: `sample`) selects export destination; `exports` maps profile names to output paths (`sample: "data/export/sample"`, `real: "data/export/real"`). Use `--export-profile` CLI flag to override the default profile for exports.
 
 ### PySpark version constraint
 

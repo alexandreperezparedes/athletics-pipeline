@@ -36,10 +36,22 @@ ENV/
 *~
 .DS_Store
 
-# Data files (keep sample data, ignore everything else)
-data/
-!data/sample/
-!data/sample/**
+# Data files (keep canonical exports, ignore everything else)
+data/*
+!data/export/
+data/export/*
+!data/export/sample/
+!data/export/sample/**
+!data/gold/
+data/gold/*
+!data/gold/.gitkeep
+!data/silver/
+data/silver/*
+!data/silver/.gitkeep
+
+# Website-generated exports
+website/data/
+website/export/
 
 # Logs
 logs/*

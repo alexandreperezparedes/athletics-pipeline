@@ -19,15 +19,15 @@ class TestExportProfileConfig:
         assert "sample" in exports
         assert "real" in exports
 
-    def test_exports_sample_points_to_website_data_sample(self):
-        """sample export profile should point to website/data/sample."""
+    def test_exports_sample_points_to_export_sample(self):
+        """sample export profile should point to data/export/sample."""
         exports = config.exports
-        assert "website/data/sample" in exports["sample"]
+        assert "data/export/sample" in exports["sample"] or exports["sample"].endswith("data/export/sample")
 
-    def test_exports_real_points_to_website_data_real(self):
-        """real export profile should point to website/data/real."""
+    def test_exports_real_points_to_export_real(self):
+        """real export profile should point to data/export/real."""
         exports = config.exports
-        assert "website/data/real" in exports["real"]
+        assert "data/export/real" in exports["real"] or exports["real"].endswith("data/export/real")
 
 
 class TestGetExportPath:
@@ -36,27 +36,27 @@ class TestGetExportPath:
     def test_get_export_path_with_no_profile_uses_default(self):
         """get_export_path with no profile argument should use export_profile."""
         path = config.get_export_path("sprint_trials")
-        assert "website" in path and "data" in path and "sample" in path
         assert "sprint_trials" in path
+        assert "sample" in path
 
     def test_get_export_path_with_explicit_sample_profile(self):
         """get_export_path with profile='sample' should resolve to sample directory."""
         path = config.get_export_path("sprint_trials", profile="sample")
-        assert "website" in path and "data" in path and "sample" in path
         assert "sprint_trials" in path
+        assert "sample" in path
 
     def test_get_export_path_with_explicit_real_profile(self):
         """get_export_path with profile='real' should resolve to real directory."""
         path = config.get_export_path("sprint_trials", profile="real")
-        assert "website" in path and "data" in path and "real" in path
         assert "sprint_trials" in path
+        assert "real" in path
 
     def test_get_export_path_with_nested_entity_name(self):
         """get_export_path should handle nested entity names (e.g., adr/encoder_sessions)."""
         path = config.get_export_path("adr/encoder_sessions", profile="sample")
-        assert "website" in path and "data" in path and "sample" in path
         assert "adr" in path
         assert "encoder_sessions" in path
+        assert "sample" in path
 
     def test_get_export_path_raises_on_invalid_profile(self):
         """get_export_path should raise ValueError on invalid profile."""
