@@ -1,6 +1,7 @@
 """Central config utilities and Spark session."""
 import os
 from pathlib import Path
+from typing import Optional
 from pyspark.sql import SparkSession
 import yaml
 from dotenv import load_dotenv
@@ -64,6 +65,36 @@ class AppConfig:
     @property
     def paths(self) -> dict:
         return self.pipeline_config["paths"]
+
+    @property
+    def export_profile(self) -> str:
+        """Get the active export profile (sample or real)."""
+        return self.pipeline_config.get("export_profile", "sample")
+
+    @property
+    def exports(self) -> dict:
+        """Get the exports config dict mapping profile names to paths."""
+        return self.pipeline_config.get("exports", {})
+
+    def get_export_path(self, entity_name: str, profile: Optional[str] = None) -> str:
+        """
+        Resolve the export destination path for an entity given the active (or specified) profile.
+
+        Args:
+            entity_name: The entity name (e.g., "sprint_trials", "encoder_sessions")
+            profile: Override export profile. If None, uses self.export_profile.
+
+        Returns:
+            Full path to the export destination.
+        """
+        active_profile = profile or self.export_profile
+        base_export_dir = self.exports.get(active_profile)
+        if not base_export_dir:
+            raise ValueError(
+                f"Export profile '{active_profile}' not found in config. "
+                f"Available profiles: {list(self.exports.keys())}"
+            )
+        return str(Path(base_export_dir) / entity_name)
 
     def get_spark(self):
         if self.SPARK:
