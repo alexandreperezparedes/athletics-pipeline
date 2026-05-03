@@ -8,10 +8,11 @@ the silver and gold databases. The DDL package reads these dicts to:
 Bronze remains unstructured — files in `data/bronze/<source>/partition=*/`.
 
 Editing rules:
-  - Add/remove a column here → also append the corresponding ALTER TABLE
-    statement to `CHANGES` in `evolution.py`. Run `--evolution` to apply.
+  - Add/remove a column here and then run `--evolution`.
+  - For renames/properties and other non-additive operations, add an explicit
+    entry to `MANUAL_CHANGES` in `evolution.py`.
   - After a `--reset`, `tables.py` alone is enough to rebuild the catalog;
-    `CHANGES` only matters for live databases.
+    `MANUAL_CHANGES` only matters for live databases.
   - Silver tables carry only `_updated_at` as pipeline-meta. No
     `_ingest_timestamp`. Gold tables carry no pipeline-meta.
 """
@@ -80,6 +81,9 @@ SILVER_TABLES: dict[str, str] = {
         current_1rm     DOUBLE,
         previous_1rm    DOUBLE,
         progression_1rm ARRAY<DOUBLE>,
+        progression_1rm_text STRING,
+        record_date     STRING,
+        record_row      STRING,
         _updated_at     STRING NOT NULL
     """,
     "silver.adr_velocity_profiles": """
@@ -177,6 +181,9 @@ GOLD_TABLES: dict[str, str] = {
         current_1rm        DOUBLE,
         previous_1rm       DOUBLE,
         progression_1rm    ARRAY<DOUBLE>,
+        progression_1rm_text STRING,
+        record_date        STRING,
+        record_row         STRING,
         improvement        DOUBLE,
         progression_points INT,
         first_value        DOUBLE,

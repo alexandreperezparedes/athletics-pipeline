@@ -1,27 +1,466 @@
-"""
-Schema evolution — add columns to existing tables, never drop.
+"""Schema evolution runner.
 
-Add an entry to CHANGES and run:
+Principles:
+- Auto-evolve silver/gold contract tables from ``tables.py`` using safe operations.
+- Keep manual operations declarative and idempotent (no hardcoded one-off branches).
+- Never drop columns automatically.
+
+Run with:
     uv run python -m src.orchestration.ddl --evolution
 """
+from __future__ import annotations
+
+from collections.abc import Mapping
+import argparse
+import re
+from difflib import SequenceMatcher
+from typing import Any, TypedDict
+
 from loguru import logger
 
 from ...utils.config import config
+from .tables import all_tables
 
 spark = config.get_spark()
 
-CHANGES = [
-    (
-        "bronze.raw_ingestion_log",
-        "SET TBLPROPERTIES ("
-        "'delta.columnMapping.mode' = 'name',"
-        "'delta.minReaderVersion' = '2',"
-        "'delta.minWriterVersion' = '5'"
-        ")",
-    ),
-    ("bronze.raw_ingestion_log", "RENAME COLUMN row_count TO byte_size"),
+
+class ManualChange(TypedDict):
+    id: str
+    table: str
+    op: str
+    params: dict[str, Any]
+
+
+class EvolutionStats(TypedDict):
+    auto_applied: int
+    auto_skipped: int
+    auto_planned: int
+    manual_applied: int
+    manual_skipped: int
+    manual_planned: int
+    rename_confirmed_proposed: int
+    rename_possible_flagged: int
+    rename_ambiguous_rejected: int
+    warnings: int
+
+
+class ColumnMeta(TypedDict):
+    type: str | None
+    nullable: bool | None
+
+
+MANUAL_CHANGES: list[ManualChange] = [
+    {
+        "id": "bronze_raw_ingestion_log_set_tblproperties_column_mapping_v01",
+        "table": "bronze.raw_ingestion_log",
+        "op": "set_tblproperties",
+        "params": {
+            "properties": {
+                "delta.columnMapping.mode": "name",
+                "delta.minReaderVersion": "2",
+                "delta.minWriterVersion": "5",
+            }
+        },
+    },
+    {
+        "id": "bronze_raw_ingestion_log_rename_row_count_to_byte_size_v01",
+        "table": "bronze.raw_ingestion_log",
+        "op": "rename_column",
+        "params": {"old": "row_count", "new": "byte_size"},
+    },
+    {
+        "id": "silver_adr_progress_rename_evolucion1rm_to_progression_1rm_text_v01",
+        "table": "silver.adr_progress",
+        "op": "rename_column",
+        "params": {"old": "evolucion1RM", "new": "progression_1rm_text"},
+    },
+    {
+        "id": "silver_adr_progress_rename_fecha_to_record_date_v01",
+        "table": "silver.adr_progress",
+        "op": "rename_column",
+        "params": {"old": "fecha", "new": "record_date"},
+    },
+    {
+        "id": "silver_adr_progress_rename_fila_to_record_row_v01",
+        "table": "silver.adr_progress",
+        "op": "rename_column",
+        "params": {"old": "fila", "new": "record_row"},
+    },
 ]
 
-for table, action in CHANGES:
+
+MANUAL_RENAME_ALIASES: dict[str, dict[str, str]] = {
+    "silver.adr_progress": {
+        "evolucion1RM": "progression_1rm_text",
+        "fecha": "record_date",
+        "fila": "record_row",
+    }
+}
+
+
+NAME_SYNONYMS: dict[str, set[str]] = {
+    "fecha": {"date", "record"},
+    "fila": {"row", "record"},
+    "evolucion": {"progression"},
+    "rm": {"rm", "1rm"},
+}
+
+
+def _parse_contract_columns(columns_ddl: str) -> dict[str, str]:
+    definitions: dict[str, str] = {}
+    for line in columns_ddl.splitlines():
+        definition = line.strip().rstrip(",")
+        if not definition:
+            continue
+        col_name = definition.split()[0]
+        definitions[col_name] = definition
+    return definitions
+
+
+def _parse_contract_meta(columns_ddl: str) -> dict[str, ColumnMeta]:
+    meta: dict[str, ColumnMeta] = {}
+    for line in columns_ddl.splitlines():
+        definition = line.strip().rstrip(",")
+        if not definition:
+            continue
+        parts = definition.split()
+        if not parts:
+            continue
+        col_name = parts[0]
+        col_type = parts[1].upper() if len(parts) > 1 else None
+        nullable = None
+        upper_def = definition.upper()
+        if "NOT NULL" in upper_def:
+            nullable = False
+        meta[col_name] = {"type": col_type, "nullable": nullable}
+    return meta
+
+
+def _live_column_meta(table: str) -> dict[str, ColumnMeta]:
+    meta: dict[str, ColumnMeta] = {}
+    dataframe = spark.table(table)
+    schema = getattr(dataframe, "schema", None)
+    fields = getattr(schema, "fields", None)
+    if fields is None:
+        for column in dataframe.columns:
+            meta[column] = {"type": None, "nullable": None}
+        return meta
+
+    for field in fields:
+        data_type = getattr(field, "dataType", None)
+        meta[field.name] = {
+            "type": str(data_type).upper() if data_type is not None else None,
+            "nullable": getattr(field, "nullable", None),
+        }
+    return meta
+
+
+def _tokenize_name(name: str) -> set[str]:
+    split_on_case = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)
+    tokens = [token for token in re.split(r"[^A-Za-z0-9]+", split_on_case.lower()) if token]
+    expanded: set[str] = set(tokens)
+    for token in tokens:
+        expanded.update(NAME_SYNONYMS.get(token, set()))
+    return expanded
+
+
+def _name_similarity(left: str, right: str) -> float:
+    return SequenceMatcher(a=left.lower(), b=right.lower()).ratio()
+
+
+def _rename_score(
+    old: str,
+    new: str,
+    live_meta: dict[str, ColumnMeta],
+    expected_meta: dict[str, ColumnMeta],
+    alias_map: dict[str, str],
+    expected_columns: set[str],
+) -> int:
+    score = 0
+    old_type = live_meta.get(old, {}).get("type")
+    new_type = expected_meta.get(new, {}).get("type")
+    if old_type and new_type and old_type == new_type:
+        score += 45
+
+    old_nullable = live_meta.get(old, {}).get("nullable")
+    new_nullable = expected_meta.get(new, {}).get("nullable")
+    if old_nullable is not None and new_nullable is not None and old_nullable >= new_nullable:
+        score += 20
+
+    if _name_similarity(old, new) >= 0.92:
+        score += 20
+
+    old_tokens = _tokenize_name(old)
+    new_tokens = _tokenize_name(new)
+    if old_tokens and new_tokens and old_tokens.intersection(new_tokens):
+        score += 10
+
+    if alias_map.get(old) == new:
+        score += 15
+
+    if old in expected_columns and new in expected_columns:
+        score -= 30
+
+    if any(marker in new.lower() for marker in ("_pct", "_score")) and not any(
+        marker in old.lower() for marker in ("_pct", "_score")
+    ):
+        score -= 25
+
+    return score
+
+
+def _infer_rename_proposals(
+    table: str,
+    live_columns: set[str],
+    expected_columns: set[str],
+    live_meta: dict[str, ColumnMeta],
+    expected_meta: dict[str, ColumnMeta],
+    manual_aliases: dict[str, dict[str, str]],
+) -> dict[str, list[dict[str, Any]]]:
+    removed_candidates = sorted(live_columns - expected_columns)
+    added_candidates = sorted(expected_columns - live_columns)
+    alias_map = manual_aliases.get(table, {})
+
+    scored: list[dict[str, Any]] = []
+    for old in removed_candidates:
+        for new in added_candidates:
+            scored.append(
+                {
+                    "old": old,
+                    "new": new,
+                    "score": _rename_score(
+                        old,
+                        new,
+                        live_meta,
+                        expected_meta,
+                        alias_map,
+                        expected_columns,
+                    ),
+                }
+            )
+
+    scored.sort(key=lambda item: item["score"], reverse=True)
+    used_old: set[str] = set()
+    used_new: set[str] = set()
+    confirmed: list[dict[str, Any]] = []
+    possible: list[dict[str, Any]] = []
+    ambiguous_rejected = 0
+
+    for candidate in scored:
+        old = candidate["old"]
+        new = candidate["new"]
+        if old in used_old or new in used_new:
+            ambiguous_rejected += 1
+            continue
+
+        if candidate["score"] >= 90:
+            confirmed.append(candidate)
+            used_old.add(old)
+            used_new.add(new)
+        elif candidate["score"] >= 70:
+            possible.append(candidate)
+
+    return {
+        "confirmed": confirmed,
+        "possible": possible,
+        "ambiguous_rejected": [{"count": ambiguous_rejected}],
+    }
+
+
+def _auto_add_missing_columns(table: str, columns_ddl: str, dry_run: bool = False) -> str:
+    if not spark.catalog.tableExists(table):
+        logger.warning(f"Skip auto-evolution (table missing): {table}")
+        return "warning"
+
+    live_meta = _live_column_meta(table)
+    existing = set(live_meta.keys())
+    expected = _parse_contract_columns(columns_ddl)
+    expected_meta = _parse_contract_meta(columns_ddl)
+    missing_defs = [definition for col, definition in expected.items() if col not in existing]
+
+    proposals = _infer_rename_proposals(
+        table=table,
+        live_columns=existing,
+        expected_columns=set(expected.keys()),
+        live_meta=live_meta,
+        expected_meta=expected_meta,
+        manual_aliases=MANUAL_RENAME_ALIASES,
+    )
+
+    if proposals["confirmed"] or proposals["possible"]:
+        logger.info(
+            "Rename inference [{}] confirmed={} possible={} ambiguous_rejected={}",
+            table,
+            proposals["confirmed"],
+            proposals["possible"],
+            proposals["ambiguous_rejected"][0]["count"],
+        )
+
+    if not missing_defs:
+        logger.info(f"Skip auto-evolution (schema already aligned): {table}")
+        return "skipped"
+
+    action = f"ADD COLUMNS ({', '.join(missing_defs)})"
+    if dry_run:
+        logger.info(f"[DRY-RUN] Auto-evolve {table}: {action}")
+        return "planned"
+
     spark.sql(f"ALTER TABLE {table} {action}")
-    logger.info(f"Evolved {table}: {action}")
+    logger.info(f"Auto-evolved {table}: {action}")
+    return "applied"
+
+
+def _sql_literal(value: str) -> str:
+    return value.replace("'", "''")
+
+
+def _apply_set_tblproperties(table: str, params: Mapping[str, Any], dry_run: bool = False) -> str:
+    properties = params.get("properties")
+    if not isinstance(properties, Mapping) or not properties:
+        logger.warning(f"Skip manual change (invalid properties): {table}")
+        return "warning"
+
+    assignments = ", ".join(
+        f"'{_sql_literal(str(key))}' = '{_sql_literal(str(val))}'"
+        for key, val in properties.items()
+    )
+    action = f"SET TBLPROPERTIES ({assignments})"
+    if dry_run:
+        logger.info(f"[DRY-RUN] Manual change on {table}: {action}")
+        return "planned"
+
+    spark.sql(f"ALTER TABLE {table} {action}")
+    logger.info(f"Applied manual change on {table}: {action}")
+    return "applied"
+
+
+def _apply_rename_column(table: str, params: Mapping[str, Any], dry_run: bool = False) -> str:
+    old = str(params.get("old", "")).strip()
+    new = str(params.get("new", "")).strip()
+    if not old or not new:
+        logger.warning(f"Skip manual change (invalid rename params): {table}")
+        return "warning"
+
+    existing = set(spark.table(table).columns)
+    if old not in existing and new not in existing:
+        logger.warning(
+            f"Skip manual change (source and target missing) on {table}: {old} -> {new}"
+        )
+        return "warning"
+
+    if old not in existing and new in existing:
+        logger.info(f"Skip manual change (already applied) on {table}: {old} -> {new}")
+        return "skipped"
+
+    action = f"RENAME COLUMN {old} TO {new}"
+    if dry_run:
+        logger.info(f"[DRY-RUN] Manual change on {table}: {action}")
+        return "planned"
+
+    spark.sql(f"ALTER TABLE {table} {action}")
+    logger.info(f"Applied manual change on {table}: {action}")
+    return "applied"
+
+
+def _apply_manual_change(change: ManualChange, dry_run: bool = False) -> str:
+    table = change["table"]
+    if not spark.catalog.tableExists(table):
+        logger.warning(f"Skip manual change (table missing): {change['id']} ({table})")
+        return "warning"
+
+    op = change["op"]
+    params = change.get("params", {})
+
+    if op == "set_tblproperties":
+        return _apply_set_tblproperties(table, params, dry_run=dry_run)
+    if op == "rename_column":
+        return _apply_rename_column(table, params, dry_run=dry_run)
+
+    logger.warning(f"Skip manual change (unsupported op): {change['id']} op={op}")
+    return "warning"
+
+
+def run(dry_run: bool = False) -> EvolutionStats:
+    stats: EvolutionStats = {
+        "auto_applied": 0,
+        "auto_skipped": 0,
+        "auto_planned": 0,
+        "manual_applied": 0,
+        "manual_skipped": 0,
+        "manual_planned": 0,
+        "rename_confirmed_proposed": 0,
+        "rename_possible_flagged": 0,
+        "rename_ambiguous_rejected": 0,
+        "warnings": 0,
+    }
+
+    for table, columns_ddl in all_tables().items():
+        if spark.catalog.tableExists(table):
+            live_meta = _live_column_meta(table)
+            proposals = _infer_rename_proposals(
+                table=table,
+                live_columns=set(live_meta.keys()),
+                expected_columns=set(_parse_contract_columns(columns_ddl).keys()),
+                live_meta=live_meta,
+                expected_meta=_parse_contract_meta(columns_ddl),
+                manual_aliases=MANUAL_RENAME_ALIASES,
+            )
+            stats["rename_confirmed_proposed"] += len(proposals["confirmed"])
+            stats["rename_possible_flagged"] += len(proposals["possible"])
+            stats["rename_ambiguous_rejected"] += proposals["ambiguous_rejected"][0]["count"]
+
+        result = _auto_add_missing_columns(table, columns_ddl, dry_run=dry_run)
+        if result == "applied":
+            stats["auto_applied"] += 1
+        elif result == "skipped":
+            stats["auto_skipped"] += 1
+        elif result == "planned":
+            stats["auto_planned"] += 1
+        else:
+            stats["warnings"] += 1
+
+    for change in MANUAL_CHANGES:
+        result = _apply_manual_change(change, dry_run=dry_run)
+        if result == "applied":
+            stats["manual_applied"] += 1
+        elif result == "skipped":
+            stats["manual_skipped"] += 1
+        elif result == "planned":
+            stats["manual_planned"] += 1
+        else:
+            stats["warnings"] += 1
+
+    mode = "DRY-RUN" if dry_run else "APPLY"
+    logger.info(
+        "Evolution summary [{}] auto_applied={} auto_planned={} auto_skipped={} "
+        "manual_applied={} manual_planned={} manual_skipped={} "
+        "rename_confirmed_proposed={} rename_possible_flagged={} "
+        "rename_ambiguous_rejected={} warnings={}",
+        mode,
+        stats["auto_applied"],
+        stats["auto_planned"],
+        stats["auto_skipped"],
+        stats["manual_applied"],
+        stats["manual_planned"],
+        stats["manual_skipped"],
+        stats["rename_confirmed_proposed"],
+        stats["rename_possible_flagged"],
+        stats["rename_ambiguous_rejected"],
+        stats["warnings"],
+    )
+    return stats
+
+
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="ddl.evolution")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Show planned ALTER operations without executing them",
+    )
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    args = _parse_args()
+    run(dry_run=args.dry_run)
