@@ -11,7 +11,6 @@ Usage
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import shutil
 from pathlib import Path
@@ -19,16 +18,16 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from loguru import logger
 
-from ...core.base_flow import BaseFlow
+from ...core.base_flow import BaseFlow, EXPORT_FILENAMES
 from ....utils.config import config
 
 
-# Mapping: (export_entity_name, export_file_pattern) -> website_output_name
+# Mapping: (export_entity_name, canonical_output_name) -> website_output_name
 SYNC_MAPPING = {
-    ("athletes", "athletes_final"): "athletes.json",
-    ("sprint_trials", "sprint_trials_final"): "sprint_trials.json",
-    ("adr/encoder_sessions", "encoder_sessions_final"): "adr_encoder.json",
-    ("adr/jumping_sessions", "jumping_sessions_final"): "adr_jumping.json",
+    ("athletes", EXPORT_FILENAMES["athletes"]): EXPORT_FILENAMES["athletes"],
+    ("sprint_trials", EXPORT_FILENAMES["sprint_trials"]): EXPORT_FILENAMES["sprint_trials"],
+    ("adr/encoder_sessions", EXPORT_FILENAMES["encoder_sessions"]): EXPORT_FILENAMES["encoder_sessions"],
+    ("adr/jumping_sessions", EXPORT_FILENAMES["jumping_sessions"]): EXPORT_FILENAMES["jumping_sessions"],
 }
 
 
@@ -40,45 +39,10 @@ def _website_data_dir() -> Path:
     return _project_root() / "website" / "data"
 
 
-def _find_latest_date_dir(base_path: str) -> Optional[str]:
-    """Find the latest date=YYYYMMDD directory in base_path.
-
-    Returns the full path to the latest date directory, or None if not found.
-    """
-    base = Path(base_path)
-    if not base.exists():
-        return None
-
-    date_dirs = []
-    for item in base.iterdir():
-        if item.is_dir() and item.name.startswith("date="):
-            date_str = item.name.replace("date=", "")
-            try:
-                int(date_str)  # validate it's a valid YYYYMMDD string
-                date_dirs.append((date_str, item))
-            except ValueError:
-                pass
-
-    if not date_dirs:
-        return None
-
-    date_dirs.sort(key=lambda x: x[0], reverse=True)
-    return str(date_dirs[0][1])
-
-
-def _find_export_file(date_dir: str, file_pattern: str) -> Optional[str]:
-    """Find JSON file matching pattern in date directory.
-
-    Expects file_pattern like 'athletes_final' and looks for athletes_final.json.
-    Returns full path or None if not found.
-    """
-    date_path = Path(date_dir)
-    expected_name = f"{file_pattern}.json"
-
-    for item in date_path.iterdir():
-        if item.is_file() and item.name == expected_name:
-            return str(item)
-
+def _find_flat_export_file(base_path: str, output_name: str) -> Optional[str]:
+    flat_path = Path(base_path) / output_name
+    if flat_path.is_file():
+        return str(flat_path)
     return None
 
 
@@ -103,30 +67,26 @@ class ExportSyncFlow(BaseFlow):
         """
         results: Dict[str, str] = {}
         errors: List[str] = []
-        plans: List[Tuple[str, Path, Any, str]] = []
+        plans: List[Tuple[str, Path, str]] = []
 
-        for (entity_name, file_pattern), output_name in SYNC_MAPPING.items():
+        for (entity_name, canonical_name), output_name in SYNC_MAPPING.items():
             try:
-                base_export_path = config.get_export_path(entity_name, profile=profile)
-
-                date_dir = _find_latest_date_dir(base_export_path)
-                if not date_dir:
-                    errors.append(
-                        f"[export-sync] {entity_name}: no date directory found in {base_export_path}"
+                base_export_path = config.exports.get(profile)
+                if not base_export_path:
+                    raise ValueError(
+                        f"Export profile '{profile}' not found in config. "
+                        f"Available profiles: {list(config.exports.keys())}"
                     )
-                    continue
 
-                export_file = _find_export_file(date_dir, file_pattern)
+                export_file = _find_flat_export_file(base_export_path, canonical_name)
+
                 if not export_file:
                     errors.append(
-                        f"[export-sync] {entity_name}: {file_pattern}.json not found in {date_dir}"
+                        f"[export-sync] {entity_name}: missing '{canonical_name}' in {base_export_path}"
                     )
                     continue
 
-                with open(export_file, "r", encoding="utf-8") as src:
-                    data = json.load(src)
-
-                plans.append((entity_name, Path(export_file), data, output_name))
+                plans.append((entity_name, Path(export_file), output_name))
 
             except Exception as e:
                 errors.append(f"[export-sync] {entity_name}: {str(e)}")
@@ -146,20 +106,17 @@ class ExportSyncFlow(BaseFlow):
         staged_dir.mkdir(parents=True, exist_ok=True)
 
         try:
-            for entity_name, _source_path, data, output_name in plans:
+            for _entity_name, source_path, output_name in plans:
                 staged_output_path = staged_dir / output_name
-                with open(staged_output_path, "w", encoding="utf-8") as dst:
-                    json.dump(data, dst, ensure_ascii=False, indent=2)
+                shutil.copyfile(source_path, staged_output_path)
 
-            for entity_name, _source_path, data, output_name in plans:
+            for entity_name, _source_path, output_name in plans:
                 staged_output_path = staged_dir / output_name
                 output_path = website_data_dir / output_name
                 os.replace(staged_output_path, output_path)
 
                 results[entity_name] = str(output_path)
-                logger.info(
-                    f"[export-sync] {entity_name} → {output_name}: {len(data) if isinstance(data, list) else 1} record(s)"
-                )
+                logger.info(f"[export-sync] {entity_name} → {output_name}")
         finally:
             if staged_dir.exists():
                 shutil.rmtree(staged_dir, ignore_errors=True)

@@ -10,11 +10,11 @@ from .base import SinkConnector, _DEFAULT_PARTITIONS
 
 
 class JSONSink(SinkConnector):
-    """Writes data to a JSON lines file.
+    """Writes data to a JSON file.
 
     Accepts either a Spark DataFrame or a list of dicts. Applies Hive-style
     path partitioning by default (today's date); pass ``partitions=None`` to
-    write flat.
+    write flat. Output is a standard JSON array of records.
     """
 
     def run(self, data: Any, destination: str, partitions=_DEFAULT_PARTITIONS, **kwargs) -> str:
@@ -31,12 +31,11 @@ class JSONSink(SinkConnector):
 
         if isinstance(data, list):
             with open(path, "w", encoding="utf-8") as f:
-                for record in data:
-                    f.write(json.dumps(record, ensure_ascii=False) + "\n")
+                json.dump(data, f, ensure_ascii=False)
             logger.info(f"JSONSink wrote {len(data)} records to {path}")
         else:
             orient = kwargs.pop("orient", "records")
-            lines = kwargs.pop("lines", True)
+            lines = kwargs.pop("lines", False)
             pandas_df = data.toPandas()
             pandas_df.to_json(path, orient=orient, lines=lines, **kwargs)
             logger.info(f"JSONSink wrote {len(pandas_df)} records to {path}")

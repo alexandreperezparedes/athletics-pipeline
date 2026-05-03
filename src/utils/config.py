@@ -69,7 +69,7 @@ class AppConfig:
     @property
     def export_profile(self) -> str:
         """Get the active export profile (sample or real)."""
-        return self.pipeline_config.get("export_profile", "sample")
+        return self.pipeline_config.get("export_profile", "real")
 
     @property
     def exports(self) -> dict:

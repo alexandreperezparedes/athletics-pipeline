@@ -3,12 +3,23 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable, List, Optional, Tuple
 
 from .builder import _wrap_as_task, _wrap_as_flow, PREFECT_AVAILABLE
+from ...utils.config import config
 
 
 ALL_LAYERS: Tuple[str, ...] = ("bronze", "silver", "gold")
+
+EXPORT_FILENAMES = {
+    "athletes": "athletes.json",
+    "sprint_trials": "sprint_trials.json",
+    "encoder_sessions": "adr_encoder.json",
+    "jumping_sessions": "adr_jumping.json",
+}
+
+CANONICAL_EXPORT_FILENAMES = frozenset(EXPORT_FILENAMES.values())
 
 
 class _ImmediateFuture:
@@ -70,6 +81,24 @@ class BaseFlow(ABC):
         result = self._flow(**kwargs)
         self._cascade(kwargs.get("layers"))
         return result
+
+    @staticmethod
+    def resolve_export_destination(export_filename: str, profile: Optional[str] = None) -> str:
+        if export_filename not in CANONICAL_EXPORT_FILENAMES:
+            raise ValueError(
+                f"Export filename '{export_filename}' is not canonical. "
+                f"Allowed filenames: {sorted(CANONICAL_EXPORT_FILENAMES)}"
+            )
+
+        active_profile = profile or config.export_profile
+        base_export_dir = config.exports.get(active_profile)
+        if not base_export_dir:
+            raise ValueError(
+                f"Export profile '{active_profile}' not found in config. "
+                f"Available profiles: {list(config.exports.keys())}"
+            )
+
+        return str(Path(base_export_dir) / export_filename)
 
     def _cascade(self, layers: Optional[List[str]]) -> None:
         if not self.dependants:

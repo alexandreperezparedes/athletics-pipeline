@@ -26,7 +26,11 @@ from loguru import logger
 
 load_dotenv()
 
-from ...core.base_flow import BaseFlow, ALL_LAYERS
+from ...core.base_flow import (
+    BaseFlow,
+    ALL_LAYERS,
+    EXPORT_FILENAMES,
+)
 from .queries import ADR_STEPS
 from ....connectors.sources.firebase import FirebaseConnector
 from ....connectors.sources.json import JsonConnector
@@ -131,6 +135,11 @@ class AdrFlow(BaseFlow):
         _layers      = set(layers or ALL_LAYERS)
 
         results: Dict[str, Dict[str, Any]] = {}
+        exported_collections: List[str] = []
+        skipped_exports: List[str] = []
+
+        if export:
+            logger.info(f"[adr] collections selected: {_collections}")
 
         for collection in _collections:
             bronze_path = silver_df = gold_df = None
@@ -146,10 +155,15 @@ class AdrFlow(BaseFlow):
                 gold_df = self.task_gold(source, collection)
 
             if export and gold_df is not None and not gold_df.isEmpty():
-                base_export_dir = config.get_export_path(f"adr/{collection}")
-                dest = os.path.join(base_export_dir, f"{collection}_final")
-                JSONSink().run(gold_df, dest)
-                logger.info(f"[{collection}] exported Gold to JSON: {dest} (profile={config.export_profile})")
+                export_filename = EXPORT_FILENAMES.get(collection)
+                if export_filename is None:
+                    skipped_exports.append(collection)
+                    logger.info(f"[{collection}] export skipped: no canonical export mapping")
+                else:
+                    dest = self.resolve_export_destination(export_filename)
+                    JSONSink().run(gold_df, dest, partitions=None)
+                    exported_collections.append(collection)
+                    logger.info(f"[{collection}] exported Gold to JSON: {dest} (profile={config.export_profile})")
 
             results[collection] = {
                 "bronze": bronze_path,
@@ -157,6 +171,11 @@ class AdrFlow(BaseFlow):
                 "gold":   gold_df,
             }
             logger.info(f"[{collection}] layers {sorted(_layers)} complete")
+
+        if export:
+            logger.info(
+                f"[adr] export summary: exported={exported_collections} skipped={skipped_exports}"
+            )
 
         return results
 

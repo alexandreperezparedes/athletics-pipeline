@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 import pyspark.sql.functions as sf
 from loguru import logger
 
-from ...core.base_flow import BaseFlow, ALL_LAYERS
+from ...core.base_flow import BaseFlow, ALL_LAYERS, EXPORT_FILENAMES
 from ....connectors.sources.csv import CSVConnector
 from ....connectors.sinks.delta import DeltaSink
 from ....connectors.sinks.json import JSONSink
@@ -137,9 +137,8 @@ class AthletesFlow(BaseFlow):
             gold_df = self.task_gold(date, bronze_base)
 
         if export and gold_df is not None and not getattr(gold_df, "isEmpty", lambda: gold_df.rdd.isEmpty())():
-            base_export_dir = config.get_export_path("athletes")
-            dest = os.path.join(base_export_dir, "athletes_final")
-            JSONSink().run(gold_df, dest)
+            dest = self.resolve_export_destination(EXPORT_FILENAMES["athletes"])
+            JSONSink().run(gold_df, dest, partitions=None)
             logger.info(f"[athletes] exported Gold to JSON: {dest} (profile={config.export_profile})")
 
         logger.info(f"[athletes] layers {sorted(_layers)} complete")

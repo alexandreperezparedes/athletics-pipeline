@@ -12,7 +12,7 @@ paths:
   logs: "logs"
 
 # Export profile: selects which export destination to use (sample or real)
-export_profile: sample
+export_profile: real
 
 # Export destination paths by profile
 exports:

@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 import pyspark.sql.functions as sf
 from loguru import logger
 
-from ...core.base_flow import BaseFlow, ALL_LAYERS
+from ...core.base_flow import BaseFlow, ALL_LAYERS, EXPORT_FILENAMES
 from .queries import SPRINT_TRIALS_STEPS, DISTANCE_MAP
 from ....connectors.sources.csv import CSVConnector
 from ....connectors.sinks.delta import DeltaSink
@@ -229,9 +229,8 @@ class SprintTrialsFlow(BaseFlow):
             gold_df = self.task_gold(source)
 
         if export and gold_df is not None and not getattr(gold_df, "isEmpty", lambda: gold_df.rdd.isEmpty())():
-            base_export_dir = config.get_export_path("sprint_trials")
-            dest = os.path.join(base_export_dir, "sprint_trials_final")
-            JSONSink().run(gold_df, dest)
+            dest = self.resolve_export_destination(EXPORT_FILENAMES["sprint_trials"])
+            JSONSink().run(gold_df, dest, partitions=None)
             logger.info(f"[sprint_trials] exported Gold to JSON: {dest} (profile={config.export_profile})")
 
         logger.info(f"[sprint_trials] layers {sorted(_layers)} complete")
