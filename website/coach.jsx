@@ -7,6 +7,10 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
   const [athleteId, setAthleteId] = React.useState('ATH-001');
   const [metric, setMetric] = React.useState('finish_time');
   const [range, setRange] = React.useState('all'); // 30d, 90d, all
+  const [testType, setTestType] = React.useState('all');
+  const [distanceFilter, setDistanceFilter] = React.useState('all');
+  const [segmentMode, setSegmentMode] = React.useState('all');
+  const athleteNumericId = Number(athleteId.replace('ATH-', ''));
 
   const ath = data.byAth[athleteId];
   const pad = density === 'compact' ? 16 : density === 'comfy' ? 28 : 22;
@@ -22,10 +26,66 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
 
   const allRows = data.tables[metricTable] || [];
   const timeCol = SCHEMAS[metricTable].timeCol;
+  const testTypeCol = metricTable === 'adr_encoder_gold' ? 'exercise'
+                    : metricTable === 'adr_jumping_gold' ? 'jump_type'
+                    : 'test_name';
+  const isSprint = metricTable === 'sprint_trials_gold';
+
+  const sprintMetricOptions = React.useMemo(() => {
+    if (!isSprint) return [];
+    if (segmentMode === 'start_split') return ['split_time', 'velocity_split', 'acceleration_from_rest_split'];
+    if (segmentMode === 'split_end') return ['second_split_time', 'velocity_finish', 'acceleration', 'velocity_gain_pct'];
+    return ['finish_time', 'split_time', 'second_split_time', 'velocity_split', 'velocity_finish', 'velocity_average', 'acceleration', 'velocity_gain_pct', 'acceleration_from_rest_split'];
+  }, [isSprint, segmentMode]);
+
+  const metricOptions = React.useMemo(() => {
+    if (isSprint) return sprintMetricOptions;
+    return ['finish_time','split_time','velocity_finish','velocity_average','acceleration','velocity_gain_pct','vm','vmp','vmax','power','load','pct_1rm','fatigue','height_cm','flight_time_ms','contact_time_ms','rsi'];
+  }, [isSprint, sprintMetricOptions]);
+
+  const testTypeOptions = React.useMemo(() => {
+    const vals = new Set();
+    allRows
+      .filter((r) => Number(r.athlete_id) === athleteNumericId)
+      .forEach((r) => {
+        const value = r[testTypeCol];
+        if (value != null && String(value).trim() !== '') vals.add(String(value));
+      });
+    return ['all', ...Array.from(vals).sort((a, b) => a.localeCompare(b))];
+  }, [allRows, athleteNumericId, testTypeCol]);
+
+  React.useEffect(() => {
+    if (!testTypeOptions.includes(testType)) setTestType('all');
+  }, [testTypeOptions, testType]);
+
+  const distanceOptions = React.useMemo(() => {
+    if (!isSprint) return ['all'];
+    const vals = new Set();
+    allRows
+      .filter((r) => Number(r.athlete_id) === athleteNumericId)
+      .forEach((r) => {
+        if (r.total_distance != null && !Number.isNaN(Number(r.total_distance))) vals.add(Number(r.total_distance));
+      });
+    return ['all', ...Array.from(vals).sort((a, b) => a - b).map((v) => String(v))];
+  }, [isSprint, allRows, athleteNumericId]);
+
+  React.useEffect(() => {
+    if (!distanceOptions.includes(distanceFilter)) setDistanceFilter('all');
+  }, [distanceOptions, distanceFilter]);
+
+  React.useEffect(() => {
+    if (!metricOptions.includes(metric)) setMetric(metricOptions[0] || 'finish_time');
+  }, [metricOptions, metric]);
 
   // Filter to selected athlete + range
   const athRows = React.useMemo(() => {
-    let rows = allRows.filter((r) => r.athlete_id === athleteId);
+    let rows = allRows.filter((r) => Number(r.athlete_id) === athleteNumericId);
+    if (testType !== 'all') {
+      rows = rows.filter((r) => String(r[testTypeCol] || '') === testType);
+    }
+    if (isSprint && distanceFilter !== 'all') {
+      rows = rows.filter((r) => String(r.total_distance) === distanceFilter);
+    }
     if (range !== 'all') {
       const days = range === '30d' ? 30 : 90;
       const dates = rows.map((r) => +new Date(r[timeCol])).sort((a, b) => b - a);
@@ -35,7 +95,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
       }
     }
     return rows.slice().sort((a, b) => +new Date(a[timeCol]) - +new Date(b[timeCol]));
-  }, [allRows, athleteId, range, timeCol]);
+  }, [allRows, athleteNumericId, testType, testTypeCol, isSprint, distanceFilter, range, timeCol]);
 
   // Series for the trend chart
   const series = athRows
@@ -50,7 +110,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
   const best = lower ? stats.min(values) : stats.max(values);
   const mean = stats.mean(values);
   const std = stats.std(values);
-  const totalAcrossAll = allRows.filter((r) => r.athlete_id === athleteId).length;
+  const totalAcrossAll = allRows.filter((r) => Number(r.athlete_id) === athleteNumericId).length;
 
   // Other key metrics for compact sparkline strip
   const otherMetrics = ['finish_time', 'velocity_finish', 'vm', 'power', 'height_cm', 'rsi'];
@@ -58,7 +118,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
     let table;
     for (const [t, s] of Object.entries(SCHEMAS)) if (s.keyMetrics.includes(m)) { table = t; break; }
     if (!table) return null;
-    const rows = (data.tables[table] || []).filter((r) => r.athlete_id === athleteId && r[m] != null)
+    const rows = (data.tables[table] || []).filter((r) => Number(r.athlete_id) === athleteNumericId && r[m] != null)
       .sort((a, b) => +new Date(a[SCHEMAS[table].timeCol]) - +new Date(b[SCHEMAS[table].timeCol]));
     if (rows.length < 2) return { metric: m, points: [], n: rows.length };
     const ts = SCHEMAS[table].timeCol;
@@ -71,19 +131,19 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
     Object.entries(data.tables).forEach(([table, rows]) => {
       if (table === 'athletes_gold') return;
       const tc = SCHEMAS[table].timeCol;
-      rows.filter((r) => r.athlete_id === athleteId).forEach((r) => {
+      rows.filter((r) => Number(r.athlete_id) === athleteNumericId).forEach((r) => {
         items.push({ table, date: r[tc], row: r });
       });
     });
     return items.sort((a, b) => +new Date(b.date) - +new Date(a.date)).slice(0, 8);
-  }, [data, athleteId]);
+  }, [data, athleteNumericId]);
 
   // Data quality flags for this athlete
   const dq = React.useMemo(() => {
     const issues = [];
     Object.entries(data.tables).forEach(([table, rows]) => {
       if (table === 'athletes_gold') return;
-      const myRows = rows.filter((r) => r.athlete_id === athleteId);
+      const myRows = rows.filter((r) => Number(r.athlete_id) === athleteNumericId);
       if (!myRows.length) return;
       SCHEMAS[table].keyMetrics.forEach((m) => {
         const nullPct = stats.nullPct(myRows.map((r) => r[m]));
@@ -91,7 +151,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
       });
     });
     return issues;
-  }, [data, athleteId]);
+  }, [data, athleteNumericId]);
 
   // Group by — bar chart for selected metric grouped by exercise/test_name
   const groupCol = metricTable === 'adr_encoder_gold' ? 'exercise'
@@ -198,10 +258,35 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
                 <div style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Trend</div>
                 <div style={{ fontSize: 16, fontWeight: 600, marginTop: 2 }}>{labelFor(metric)}</div>
               </div>
+              <select value={testType} onChange={(e) => setTestType(e.target.value)}
+                style={{ appearance: 'none', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 12, padding: '5px 24px 5px 10px', borderRadius: 6, fontFamily: 'inherit', cursor: 'pointer',
+                  backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='5'><path fill='gray' d='M0 0h8L4 5z'/></svg>\")", backgroundRepeat: 'no-repeat', backgroundPosition: 'right 8px center' }}>
+                {testTypeOptions.map((value) => (
+                  <option key={value} value={value}>{value === 'all' ? `All ${testTypeCol.replace('_', ' ')}` : value}</option>
+                ))}
+              </select>
+              {isSprint && (
+                <>
+                  <select value={distanceFilter} onChange={(e) => setDistanceFilter(e.target.value)}
+                    style={{ appearance: 'none', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 12, padding: '5px 24px 5px 10px', borderRadius: 6, fontFamily: 'inherit', cursor: 'pointer',
+                      backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='5'><path fill='gray' d='M0 0h8L4 5z'/></svg>\")", backgroundRepeat: 'no-repeat', backgroundPosition: 'right 8px center' }}>
+                    {distanceOptions.map((value) => (
+                      <option key={value} value={value}>{value === 'all' ? 'All distances' : `${value} m`}</option>
+                    ))}
+                  </select>
+                  <select value={segmentMode} onChange={(e) => setSegmentMode(e.target.value)}
+                    style={{ appearance: 'none', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 12, padding: '5px 24px 5px 10px', borderRadius: 6, fontFamily: 'inherit', cursor: 'pointer',
+                      backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='5'><path fill='gray' d='M0 0h8L4 5z'/></svg>\")", backgroundRepeat: 'no-repeat', backgroundPosition: 'right 8px center' }}>
+                    <option value="all">All segments</option>
+                    <option value="start_split">Start-&gt;Split</option>
+                    <option value="split_end">Split-&gt;End</option>
+                  </select>
+                </>
+              )}
               <select value={metric} onChange={(e) => setMetric(e.target.value)}
                 style={{ appearance: 'none', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 12, padding: '5px 24px 5px 10px', borderRadius: 6, fontFamily: 'inherit', cursor: 'pointer',
                   backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='5'><path fill='gray' d='M0 0h8L4 5z'/></svg>\")", backgroundRepeat: 'no-repeat', backgroundPosition: 'right 8px center' }}>
-                {['finish_time','split_time','velocity_finish','velocity_average','acceleration','velocity_gain_pct','vm','vmp','vmax','power','load','pct_1rm','fatigue','height_cm','flight_time_ms','contact_time_ms','rsi'].map((m) =>
+                {metricOptions.map((m) =>
                   <option key={m} value={m}>{labelFor(m)}</option>
                 )}
               </select>
@@ -331,7 +416,9 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
 }
 
 function AthleteAvatar({ ath, accent }) {
-  const initials = (ath.name[0] + ath.lastname[0]).toUpperCase();
+  const first = (ath?.name || '').trim();
+  const last = (ath?.lastname || '').trim();
+  const initials = ((first[0] || '') + (last[0] || '') || (first.slice(0, 2) || '?')).toUpperCase();
   return (
     <div style={{
       width: 56, height: 56, borderRadius: 8,
