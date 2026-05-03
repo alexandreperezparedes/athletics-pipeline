@@ -120,10 +120,8 @@ def test_json_sink_list_of_dicts_no_partition(tmp_path):
     dest = str(tmp_path / "out.jsonl")
     path = JSONSink().run(records, dest, partitions=None)
     assert os.path.exists(path)
-    lines = Path(path).read_text(encoding="utf-8").strip().splitlines()
-    assert len(lines) == 2
-    assert json.loads(lines[0]) == {"id": 1, "name": "Alice"}
-    assert json.loads(lines[1]) == {"id": 2, "name": "Bob"}
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    assert data == [{"id": 1, "name": "Alice"}, {"id": 2, "name": "Bob"}]
 
 
 def test_json_sink_list_of_dicts_with_partition(tmp_path):
@@ -132,8 +130,8 @@ def test_json_sink_list_of_dicts_with_partition(tmp_path):
     path = JSONSink().run(records, dest, partitions={"partition": "20260409"})
     assert "partition=20260409" in path.replace("\\", "/")
     assert os.path.exists(path)
-    lines = Path(path).read_text(encoding="utf-8").strip().splitlines()
-    assert json.loads(lines[0]) == {"id": 1}
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    assert data == [{"id": 1}]
 
 
 def test_json_sink_default_partition_is_today(tmp_path):

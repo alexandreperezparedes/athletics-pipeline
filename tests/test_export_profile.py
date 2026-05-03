@@ -9,9 +9,9 @@ from src.utils.config import config
 class TestExportProfileConfig:
     """Test export profile configuration loading."""
 
-    def test_export_profile_default_is_sample(self):
-        """Default export_profile should be 'sample'."""
-        assert config.export_profile == "sample"
+    def test_export_profile_default_is_real(self):
+        """Default export_profile should be 'real'."""
+        assert config.export_profile == "real"
 
     def test_exports_dict_has_sample_and_real(self):
         """exports dict should contain both 'sample' and 'real' profiles."""
@@ -37,7 +37,7 @@ class TestGetExportPath:
         """get_export_path with no profile argument should use export_profile."""
         path = config.get_export_path("sprint_trials")
         assert "sprint_trials" in path
-        assert "sample" in path
+        assert "real" in path
 
     def test_get_export_path_with_explicit_sample_profile(self):
         """get_export_path with profile='sample' should resolve to sample directory."""
