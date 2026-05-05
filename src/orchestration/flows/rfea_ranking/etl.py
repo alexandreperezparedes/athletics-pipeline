@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -19,6 +20,10 @@ from .queries import RFEA_RANKING_STEPS
 
 def _bronze_entity_dir() -> str:
     return os.path.join(config.paths["bronze"], "rfea_ranking")
+
+
+def _state_dir() -> str:
+    return os.path.join(config.paths["bronze"], "rfea_ranking_state")
 
 
 class RfeaRankingFlow(BaseFlow):
@@ -42,7 +47,15 @@ class RfeaRankingFlow(BaseFlow):
         max_pages_per_scope: int = 25,
         include_foreign: bool = True,
         all_modes: bool = False,
+        resume: bool = False,
     ) -> str:
+        resume_scope_key = ""
+        resume_page = 0
+        if resume:
+            checkpoint = self._load_resume_checkpoint()
+            resume_scope_key = str(checkpoint.get("last_success_scope_key") or "")
+            resume_page = int(checkpoint.get("last_success_page") or 0)
+
         connector = RfeaRankingConnector()
         records = connector.run(
             BASE_URL,
@@ -55,6 +68,8 @@ class RfeaRankingFlow(BaseFlow):
             max_pages_per_scope=max_pages_per_scope,
             include_foreign=include_foreign,
             all_modes=all_modes,
+            resume_scope_key=resume_scope_key,
+            resume_page=resume_page,
         )
         now = datetime.now()
         date_key = now.strftime("%Y%m%d")
@@ -66,8 +81,33 @@ class RfeaRankingFlow(BaseFlow):
             failures_dest = os.path.join(config.paths["bronze"], "rfea_ranking_failures", f"{stamp}.json")
             JSONSink().run(failures, failures_dest, partitions={"partition": date_key})
             logger.warning(f"[rfea_ranking] bronze failures tracked: {len(failures)}")
+        self._save_resume_checkpoint(connector.get_run_status())
         logger.info(f"[rfea_ranking] bronze: {len(records)} records")
         return path
+
+    def _load_resume_checkpoint(self) -> Dict[str, Any]:
+        checkpoint_path = os.path.join(_state_dir(), "latest.json")
+        if not os.path.exists(checkpoint_path):
+            return {}
+        try:
+            with open(checkpoint_path, "r", encoding="utf-8") as handle:
+                payload = json.load(handle)
+                return payload if isinstance(payload, dict) else {}
+        except Exception:
+            return {}
+
+    def _save_resume_checkpoint(self, status: Dict[str, Any]) -> None:
+        os.makedirs(_state_dir(), exist_ok=True)
+        checkpoint_path = os.path.join(_state_dir(), "latest.json")
+        payload = {
+            "saved_at": datetime.now().isoformat(),
+            "stopped_on_ban": bool(status.get("stopped_on_ban", False)),
+            "stop_reason": str(status.get("stop_reason") or ""),
+            "last_success_scope_key": str(status.get("last_success_scope_key") or ""),
+            "last_success_page": int(status.get("last_success_page") or 0),
+        }
+        with open(checkpoint_path, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
 
     def _silver(self, date: Optional[str] = None) -> Any:
         source = _bronze_entity_dir()
@@ -96,6 +136,7 @@ class RfeaRankingFlow(BaseFlow):
         max_pages_per_scope: int = 25,
         include_foreign: bool = True,
         all_modes: bool = False,
+        resume: bool = False,
         date: Optional[str] = None,
         export: bool = False,
     ) -> Dict[str, Any]:
@@ -114,6 +155,7 @@ class RfeaRankingFlow(BaseFlow):
                 max_pages_per_scope,
                 include_foreign,
                 all_modes,
+                resume,
             )
         if "silver" in _layers:
             silver_df = self.task_silver(date)
@@ -161,6 +203,13 @@ class RfeaRankingFlow(BaseFlow):
             default=False,
             help="Expand crawl to both wind and short backend variants",
         )
+        p.add_argument(
+            "--resume",
+            dest="resume",
+            action="store_true",
+            default=False,
+            help="Resume bronze crawl from the last saved checkpoint",
+        )
         p.add_argument("--date", default=None)
         p.add_argument("--export", action="store_true", default=False)
         p.set_defaults(func=self._run_from_args)
@@ -178,6 +227,7 @@ class RfeaRankingFlow(BaseFlow):
             max_pages_per_scope=args.max_pages_per_scope,
             include_foreign=args.include_foreign,
             all_modes=args.all_modes,
+            resume=args.resume,
             date=args.date,
             export=args.export,
         )

@@ -50,13 +50,20 @@ class RfeaRankingConnector(SourceConnector):
         retry_base_seconds: float = 1.0,
         retry_max_seconds: float = 360.0,
         retry_max_attempts: int = 8,
+        ban_distinct_target_threshold: int = 3,
     ) -> None:
         super().__init__()
         self.timeout = timeout
         self.retry_base_seconds = retry_base_seconds
         self.retry_max_seconds = retry_max_seconds
         self.retry_max_attempts = retry_max_attempts
+        self.ban_distinct_target_threshold = ban_distinct_target_threshold
         self.failures: List[Dict[str, Any]] = []
+        self.stopped_on_ban = False
+        self.stop_reason = ""
+        self.last_success_scope_key = ""
+        self.last_success_page = 0
+        self._blocked_targets_streak: List[str] = []
 
     @staticmethod
     def build_scope_key(filters: Dict[str, str]) -> str:
@@ -65,6 +72,11 @@ class RfeaRankingConnector(SourceConnector):
 
     def run(self, source: str = BASE_URL, **kwargs: Any) -> List[Dict[str, Any]]:
         self.failures = []
+        self.stopped_on_ban = False
+        self.stop_reason = ""
+        self.last_success_scope_key = ""
+        self.last_success_page = 0
+        self._blocked_targets_streak = []
         mode = kwargs.get("mode", "full")
         seasons = kwargs.get("seasons") or ["2025"]
         discovery_mode = kwargs.get("discovery_mode", "ranking")
@@ -76,6 +88,8 @@ class RfeaRankingConnector(SourceConnector):
         max_pages_per_scope = int(kwargs.get("max_pages_per_scope", 25))
         include_foreign = bool(kwargs.get("include_foreign", True))
         all_modes = bool(kwargs.get("all_modes", False))
+        resume_scope_key = str(kwargs.get("resume_scope_key") or "").strip()
+        resume_page = int(kwargs.get("resume_page", 0) or 0)
 
         filter_space = self._discover_filter_space(
             source=source,
@@ -92,9 +106,21 @@ class RfeaRankingConnector(SourceConnector):
         scope_requests = self._build_scope_requests(filter_space, mode=mode)
 
         rows: List[Dict[str, Any]] = []
+        resume_active = bool(resume_scope_key)
         for scope in scope_requests:
+            if self.stopped_on_ban:
+                break
             scope_key = self.build_scope_key(scope)
-            for page in range(start_page, start_page + max_pages):
+            scope_start_page = start_page
+            if resume_active:
+                if scope_key != resume_scope_key:
+                    continue
+                scope_start_page = max(start_page, resume_page + 1)
+                resume_active = False
+
+            for page in range(scope_start_page, start_page + max_pages):
+                if self.stopped_on_ban:
+                    break
                 try:
                     payload = self._fetch_scope_page(
                         source=source,
@@ -113,6 +139,8 @@ class RfeaRankingConnector(SourceConnector):
                 page_athlete_ids.discard("")
                 if page > start_page and not page_athlete_ids:
                     break
+                self.last_success_scope_key = scope_key
+                self.last_success_page = page
                 for row in extracted:
                     rows.append(
                         self._normalize_row_payload(
@@ -127,6 +155,15 @@ class RfeaRankingConnector(SourceConnector):
 
     def get_failures(self) -> List[Dict[str, Any]]:
         return list(self.failures)
+
+    def get_run_status(self) -> Dict[str, Any]:
+        return {
+            "stopped_on_ban": self.stopped_on_ban,
+            "stop_reason": self.stop_reason,
+            "blocked_target_count": len(self._blocked_targets_streak),
+            "last_success_scope_key": self.last_success_scope_key,
+            "last_success_page": self.last_success_page,
+        }
 
     def _discover_filter_space(
         self,
@@ -447,6 +484,7 @@ class RfeaRankingConnector(SourceConnector):
             else:
                 last_status = response.status_code
                 if 200 <= response.status_code < 300:
+                    self._blocked_targets_streak = []
                     return response
                 if response.status_code not in retriable_statuses:
                     if record_failure:
@@ -473,7 +511,48 @@ class RfeaRankingConnector(SourceConnector):
                 attempts=attempts,
                 context=context,
             )
+        if last_status == 403:
+            self._track_forbidden_target(context=context, endpoint=endpoint)
         return None
+
+    def _track_forbidden_target(self, context: Optional[Dict[str, Any]], endpoint: str) -> None:
+        target = self._target_from_context(context, endpoint)
+        if not target:
+            return
+        if target in self._blocked_targets_streak:
+            return
+        self._blocked_targets_streak.append(target)
+        if len(self._blocked_targets_streak) < self.ban_distinct_target_threshold:
+            return
+        self.stopped_on_ban = True
+        self.stop_reason = (
+            f"Stopped after {len(self._blocked_targets_streak)} consecutive 403 responses on distinct targets"
+        )
+
+    def _target_from_context(self, context: Optional[Dict[str, Any]], endpoint: str) -> str:
+        if not context:
+            return endpoint
+        stage = str(context.get("stage") or "")
+        if stage == "fetch_page":
+            scope_fields = [
+                "season",
+                "event",
+                "cat",
+                "master",
+                "wind",
+                "all",
+                "foreign",
+                "fed",
+                "club",
+                "short",
+                "circuito",
+                "crono",
+                "athlete_id",
+            ]
+            parts = [f"{k}={context.get(k, '')}" for k in scope_fields if str(context.get(k, "")).strip()]
+            if parts:
+                return "|".join(parts)
+        return endpoint
 
     def _record_failure(
         self,
