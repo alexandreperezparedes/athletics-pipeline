@@ -117,6 +117,13 @@ uv run python -m src.orchestration.flows adr --collections encoder_sessions
 uv run python -m src.orchestration.flows adr --layer silver gold --date 20260101
 ```
 
+### RFEA ranking
+```powershell
+uv run python -m src.orchestration.flows rfea-ranking --mode full
+uv run python -m src.orchestration.flows rfea-ranking --mode season --season 2025
+uv run python -m src.orchestration.flows rfea-ranking --mode delta --season 2025
+```
+
 ### Export sync
 ```powershell
 # Step 1: export a flow to the configured profile path
