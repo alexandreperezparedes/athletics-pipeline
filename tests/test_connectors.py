@@ -178,3 +178,9 @@ def test_rest_api_run_empty_source_returns_empty_list():
 
     result = _EmptyApi().run("empty")
     assert result == []
+
+
+def test_rfea_ranking_connector_is_exported():
+    from src.connectors.sources import RfeaRankingConnector
+
+    assert RfeaRankingConnector is not None

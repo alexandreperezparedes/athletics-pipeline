@@ -45,3 +45,9 @@ def test_all_tables_bootstrap():
     declared = set(all_tables().keys())
     missing = declared - catalog_tables
     assert not missing, f"Tables declared in tables.py but missing in catalog: {missing}"
+
+
+def test_rfea_tables_declared():
+    assert "silver.rfea_ranking" in SILVER_TABLES
+    assert "silver.rfea_ranking_state" in SILVER_TABLES
+    assert "gold.rfea_ranking" in GOLD_TABLES

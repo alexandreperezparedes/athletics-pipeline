@@ -277,3 +277,70 @@ def test_request_with_retries_records_failure(monkeypatch):
     assert len(connector.get_failures()) == 1
     assert connector.get_failures()[0]["status_code"] == 403
     assert connector.get_failures()[0]["attempts"] == 3
+
+
+def test_run_stops_after_three_distinct_403_targets(monkeypatch):
+    connector = RfeaRankingConnector(retry_max_attempts=1)
+
+    monkeypatch.setattr(
+        connector,
+        "_discover_filter_space",
+        lambda **kwargs: [
+            {"scope_type": "ranking", "season": "2025", "event": "a", "cat": "145", "master": "0", "wind": "false", "all": "false", "foreign": "1", "fed": "0", "club": "0", "short": "0", "circuito": "false", "crono": "false"},
+            {"scope_type": "ranking", "season": "2025", "event": "b", "cat": "145", "master": "0", "wind": "false", "all": "false", "foreign": "1", "fed": "0", "club": "0", "short": "0", "circuito": "false", "crono": "false"},
+            {"scope_type": "ranking", "season": "2025", "event": "c", "cat": "145", "master": "0", "wind": "false", "all": "false", "foreign": "1", "fed": "0", "club": "0", "short": "0", "circuito": "false", "crono": "false"},
+            {"scope_type": "ranking", "season": "2025", "event": "d", "cat": "145", "master": "0", "wind": "false", "all": "false", "foreign": "1", "fed": "0", "club": "0", "short": "0", "circuito": "false", "crono": "false"},
+        ],
+    )
+
+    class FakeResponse:
+        def __init__(self, status_code: int, body: str = "") -> None:
+            self.status_code = status_code
+            self._body = body
+
+        @property
+        def text(self) -> str:
+            return self._body
+
+    monkeypatch.setattr("src.connectors.sources.rfea_ranking.requests.get", lambda *args, **kwargs: FakeResponse(403, "blocked"))
+    monkeypatch.setattr("src.connectors.sources.rfea_ranking.time.sleep", lambda *_: None)
+
+    rows = connector.run(mode="season", seasons=["2025"], discovery_mode="ranking", max_pages=1)
+    assert rows == []
+    assert connector.get_run_status()["stopped_on_ban"] is True
+    assert connector.get_run_status()["blocked_target_count"] == 3
+
+
+def test_run_resumes_after_checkpoint_scope_page(monkeypatch):
+    connector = RfeaRankingConnector()
+
+    scopes = [
+        {"scope_type": "ranking", "season": "2025", "event": "a", "cat": "145", "master": "0", "wind": "false", "all": "false", "foreign": "1", "fed": "0", "club": "0", "short": "0", "circuito": "false", "crono": "false"},
+        {"scope_type": "ranking", "season": "2025", "event": "b", "cat": "145", "master": "0", "wind": "false", "all": "false", "foreign": "1", "fed": "0", "club": "0", "short": "0", "circuito": "false", "crono": "false"},
+    ]
+    monkeypatch.setattr(connector, "_discover_filter_space", lambda **kwargs: scopes)
+
+    first_scope_key = connector.build_scope_key(scopes[0])
+    calls = []
+
+    def fake_fetch_scope_page(source, filters, page, page_size):
+        calls.append((filters["event"], page))
+        if filters["event"] == "a" and page == 3:
+            return ""
+        if filters["event"] == "b" and page == 2:
+            return ""
+        return "<table class='tabla_ranking'><th>MARCA</th><tr><td>6.60</td><td><a href='/ranking/atleta?atleta=A1'>A1</a></td></tr></table>"
+
+    monkeypatch.setattr(connector, "_fetch_scope_page", fake_fetch_scope_page)
+
+    rows = connector.run(
+        mode="season",
+        seasons=["2025"],
+        discovery_mode="ranking",
+        max_pages=3,
+        resume_scope_key=first_scope_key,
+        resume_page=1,
+    )
+    assert rows
+    assert ("a", 1) not in calls
+    assert ("a", 2) in calls
