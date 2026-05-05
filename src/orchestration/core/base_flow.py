@@ -17,6 +17,7 @@ EXPORT_FILENAMES = {
     "sprint_trials": "sprint_trials.json",
     "encoder_sessions": "adr_encoder.json",
     "jumping_sessions": "adr_jumping.json",
+    "rfea_ranking": "rfea_ranking.json",
 }
 
 CANONICAL_EXPORT_FILENAMES = frozenset(EXPORT_FILENAMES.values())

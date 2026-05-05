@@ -27,9 +27,10 @@ from .athletes.etl import AthletesFlow
 from .adr.etl import AdrFlow
 from .sprint_trials.etl import SprintTrialsFlow
 from .export_sync.etl import ExportSyncFlow
+from .rfea_ranking.etl import RfeaRankingFlow
 
 
-_REGISTRY: List[BaseFlow] = [AthletesFlow(), SprintTrialsFlow(), AdrFlow(), ExportSyncFlow()]
+_REGISTRY: List[BaseFlow] = [AthletesFlow(), SprintTrialsFlow(), AdrFlow(), RfeaRankingFlow(), ExportSyncFlow()]
 
 
 def main(argv: Optional[list] = None) -> int:
