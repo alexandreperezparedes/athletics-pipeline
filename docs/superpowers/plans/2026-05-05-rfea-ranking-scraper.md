@@ -38,7 +38,6 @@ Add to `pyproject.toml`:
 ```toml
 dependencies = [
     # ...
-    "scrapling>=0.2.0",
 ]
 ```
 
