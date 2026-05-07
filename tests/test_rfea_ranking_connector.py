@@ -82,6 +82,25 @@ def test_build_ranking_scope_endpoint():
     assert endpoint.endswith("/ranking/2025/absoluto/false/false/false/false/60ml/0/0/4000/1/false/false/false")
 
 
+def test_preserve_non_whitelisted_headers():
+    connector = RfeaRankingConnector()
+
+    rows = connector._extract_rows_from_html(
+        """
+        <table class='tabla_ranking'>
+          <tr><th>ATLETA</th><th>MARCA</th><th>RANK</th></tr>
+          <tr>
+            <td>Ana Runner</td>
+            <td>6.60</td>
+            <td>1</td>
+          </tr>
+        </table>
+        """
+    )
+
+    assert rows == [{"ATLETA": "Ana Runner", "MARCA": "6.60", "RANK": "1", "event_name": ""}]
+
+
 def test_discover_filter_combinations_builds_event_scopes(monkeypatch):
     captured = {"url": ""}
 
@@ -116,11 +135,106 @@ def test_discover_filter_combinations_builds_event_scopes(monkeypatch):
         season="2025",
         include_foreign=False,
         all_modes=False,
+        style_values=["AL"],
+        gender_values=["2"],
     )
     assert len(combos) == 4
     assert {c["event"] for c in combos} == {"60ml", "100"}
     assert {c["type"] for c in combos} == {"4", "5"}
     assert captured["url"].endswith("/options/ranking/2025/AL/145/0/2/0")
+
+
+def test_raw_scope_metadata(monkeypatch):
+    requested_urls = []
+
+    class FakeResponse:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> Dict[str, Any]:
+            return {
+                "event": [{"key": "a1v7Q000000twiaQAA::1", "value": "200m ST"}],
+                "type": [{"key": "4", "value": "Velocidad"}],
+            }
+
+        @property
+        def text(self) -> str:
+            return ""
+
+    def fake_get(url: str, *args: Any, **kwargs: Any) -> FakeResponse:
+        requested_urls.append(url)
+        return FakeResponse()
+
+    monkeypatch.setattr("src.connectors.sources.rfea_ranking.requests.get", fake_get)
+    connector = RfeaRankingConnector()
+
+    combos = connector._discover_filter_combinations(
+        base="https://atletismorfea.es",
+        season="2025",
+        include_foreign=False,
+        all_modes=False,
+        style_values=["AL"],
+        gender_values=["2"],
+    )
+
+    assert requested_urls
+    assert combos == [
+        {
+            "style": "AL",
+            "style_label": "Pista",
+            "category_key": "145",
+            "category_label": "Absoluta",
+            "master": "0",
+            "gender": "2",
+            "gender_label": "Femenino",
+            "type": "4",
+            "type_label": "Velocidad",
+            "event": "a1v7Q000000twiaQAA",
+            "event_label": "200m ST",
+            "event_variant": "1",
+            "wind": "false",
+            "all": "false",
+            "foreign": "0",
+            "fed": "0",
+            "club": "0",
+            "circuito": "false",
+            "crono": "false",
+        }
+    ]
+
+
+def test_event_variant(monkeypatch):
+    class FakeResponse:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> Dict[str, Any]:
+            return {
+                "event": [{"key": "a1v7Q000000twiaQAA::1", "value": "200m ST"}],
+                "type": [{"key": "4", "value": "Velocidad"}],
+            }
+
+        @property
+        def text(self) -> str:
+            return ""
+
+    monkeypatch.setattr("src.connectors.sources.rfea_ranking.requests.get", lambda *args, **kwargs: FakeResponse())
+    connector = RfeaRankingConnector()
+
+    combos = connector._discover_filter_combinations(
+        base="https://atletismorfea.es",
+        season="2025",
+        include_foreign=False,
+        all_modes=False,
+    )
+
+    assert combos[0]["event"] == "a1v7Q000000twiaQAA"
+    assert combos[0]["event_variant"] == "1"
+    assert "short" not in combos[0]
 
 
 def test_discover_filter_combinations_uses_backend_type_keys(monkeypatch):
@@ -154,6 +268,49 @@ def test_discover_filter_combinations_uses_backend_type_keys(monkeypatch):
     assert {c["type"] for c in combos} == {"4", "113"}
 
 
+def test_discovery_covers_all_styles_and_genders(monkeypatch):
+    requested_urls = []
+
+    class FakeResponse:
+        status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> Dict[str, Any]:
+            return {
+                "event": [{"key": "evt::0", "value": "100m"}],
+                "type": [{"key": "4", "value": "Velocidad"}],
+            }
+
+        @property
+        def text(self) -> str:
+            return ""
+
+    def fake_get(url: str, *args: Any, **kwargs: Any) -> FakeResponse:
+        requested_urls.append(url)
+        return FakeResponse()
+
+    monkeypatch.setattr("src.connectors.sources.rfea_ranking.requests.get", fake_get)
+    connector = RfeaRankingConnector()
+
+    combos = connector._resolve_filters_by_season(
+        base="https://atletismorfea.es",
+        season="2025",
+        include_foreign=False,
+        all_modes=False,
+        reuse_filters=False,
+    )
+
+    assert {scope["style"] for scope in combos} == {"PC", "AL", "RT", "MA"}
+    assert {scope["gender"] for scope in combos} == {"1", "2"}
+    assert all(scope["scope_type"] == "ranking" for scope in combos)
+    assert any("/options/ranking/2025/PC/145/0/1/0" in url for url in requested_urls)
+    assert any("/options/ranking/2025/AL/145/0/2/0" in url for url in requested_urls)
+    assert any("/options/ranking/2025/RT/145/0/1/0" in url for url in requested_urls)
+    assert any("/options/ranking/2025/MA/145/0/2/0" in url for url in requested_urls)
+
+
 def test_ranking_discovery_stops_on_no_new_ids(monkeypatch):
     class FakeResponse:
         def __init__(self, payload: Any) -> None:
@@ -174,6 +331,8 @@ def test_ranking_discovery_stops_on_no_new_ids(monkeypatch):
 
     def fake_get(url: str, *args: Any, **kwargs: Any) -> FakeResponse:
         if "/options/ranking/" in url:
+            if not url.endswith("/AL/145/0/2/0"):
+                return FakeResponse({"prueba": [], "type": [{"key": "4"}]})
             return FakeResponse({"prueba": [{"id": "60ml"}]})
         if "/ranking/" in url:
             calls["ranking"] += 1
@@ -267,6 +426,48 @@ def test_run_ranking_mode_builds_rows(monkeypatch):
     assert any("/options/ranking/2025" in url for url in call_order)
 
 
+def test_normalize_row_payload_copies_raw_scope_metadata():
+    connector = RfeaRankingConnector()
+
+    row = connector._normalize_row_payload(
+        row={"ATLETA": "Ana Runner", "MARCA": "6.60"},
+        source_url="https://atletismorfea.es/ranking/atleta",
+        page_number=1,
+        filters={
+            "season": "2025",
+            "style": "AL",
+            "style_label": "Pista",
+            "category_key": "145",
+            "category_label": "Absoluta",
+            "master": "0",
+            "gender": "2",
+            "gender_label": "Femenino",
+            "type": "4",
+            "type_label": "Velocidad",
+            "event": "a1v7Q000000twiaQAA",
+            "event_label": "200m ST",
+            "event_variant": "1",
+            "wind": "false",
+            "foreign": "1",
+            "fed": "0",
+            "club": "0",
+            "circuito": "false",
+            "crono": "false",
+        },
+        scope_key="scope-1",
+    )
+
+    assert row["athlete_name"] == "Ana Runner"
+    assert row["event_name"] == "200m ST"
+    assert row["style"] == "AL"
+    assert row["style_label"] == "Pista"
+    assert row["category_key"] == "145"
+    assert row["gender"] == "2"
+    assert row["type_label"] == "Velocidad"
+    assert row["event_label"] == "200m ST"
+    assert row["event_variant"] == "1"
+
+
 def test_request_with_retries_records_failure(monkeypatch):
     class FakeResponse:
         def __init__(self, status_code: int, body: str = "") -> None:
@@ -297,6 +498,72 @@ def test_request_with_retries_records_failure(monkeypatch):
     assert len(connector.get_failures()) == 1
     assert connector.get_failures()[0]["status_code"] == 403
     assert connector.get_failures()[0]["attempts"] == 3
+
+
+def test_run_fetches_distinct_discovered_ranking_scopes(monkeypatch):
+    connector = RfeaRankingConnector()
+    scopes = [
+        {
+            "scope_type": "ranking",
+            "season": "2025",
+            "style": "AL",
+            "style_label": "Pista",
+            "category_key": "145",
+            "category_label": "Absoluta",
+            "master": "0",
+            "gender": "2",
+            "gender_label": "Femenino",
+            "type": "4",
+            "type_label": "Velocidad",
+            "wind": "false",
+            "all": "false",
+            "foreign": "1",
+            "event": "evt-a",
+            "event_label": "100m",
+            "event_variant": "0",
+            "fed": "0",
+            "club": "0",
+            "circuito": "false",
+            "crono": "false",
+        },
+        {
+            "scope_type": "ranking",
+            "season": "2025",
+            "style": "PC",
+            "style_label": "Short track",
+            "category_key": "145",
+            "category_label": "Absoluta",
+            "master": "0",
+            "gender": "1",
+            "gender_label": "Masculino",
+            "type": "4",
+            "type_label": "Velocidad",
+            "wind": "false",
+            "all": "false",
+            "foreign": "1",
+            "event": "evt-b",
+            "event_label": "200m ST",
+            "event_variant": "1",
+            "fed": "0",
+            "club": "0",
+            "circuito": "false",
+            "crono": "false",
+        },
+    ]
+    seen_events = []
+
+    monkeypatch.setattr(connector, "_discover_filter_space", lambda **kwargs: scopes)
+
+    def fake_fetch_scope_page(source, filters, page, page_size):
+        seen_events.append(filters["event"])
+        return "<table class='tabla_ranking'><th>MARCA</th><tr><td>6.60</td><td><a href='/ranking/atleta?atleta=A1'>A1</a></td></tr></table>" if page == 1 else ""
+
+    monkeypatch.setattr(connector, "_fetch_scope_page", fake_fetch_scope_page)
+
+    connector.run(mode="season", seasons=["2025"], discovery_mode="ranking", max_pages=2)
+
+    assert seen_events.count("evt-a") == 2
+    assert seen_events.count("evt-b") == 2
 
 
 def test_request_with_retries_logs_attempts_and_backoff(monkeypatch):
@@ -479,6 +746,8 @@ def test_run_ranking_mode_does_not_duplicate_page_requests_between_scope_validat
 
     def fake_get(url: str, *args: Any, **kwargs: Any) -> FakeResponse:
         if "/options/ranking/" in url:
+            if not url.endswith("/AL/145/0/2/0"):
+                return FakeResponse({"prueba": [], "type": [{"key": "4"}]})
             return FakeResponse({"prueba": [{"id": "60ml"}], "type": [{"key": "4"}]})
         if "/ranking/2025/" in url and "/4000/1/" in url:
             ranking_page_hits[1] += 1

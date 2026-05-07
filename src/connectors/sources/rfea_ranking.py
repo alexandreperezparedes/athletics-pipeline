@@ -26,6 +26,21 @@ from .base import SourceConnector
 
 BASE_URL = "https://atletismorfea.es/ranking/atleta"
 
+STYLE_LABELS: dict[str, str] = {
+    "PC": "Short track",
+    "AL": "Pista",
+    "RT": "Ruta",
+    "MA": "Marcha",
+}
+
+GENDER_LABELS: dict[str, str] = {
+    "1": "Masculino",
+    "2": "Femenino",
+}
+
+DEFAULT_CATEGORY_KEY = "145"
+DEFAULT_CATEGORY_LABEL = "Absoluta"
+
 SOURCE_TO_CANONICAL_FIELDS: dict[str, str] = {
     "MARCA": "performance_mark",
     "ST": "reaction_time",
@@ -425,7 +440,7 @@ class RfeaRankingConnector(SourceConnector):
                     header_key = headers[i] if i < len(headers) else ""
                     if not header_key:
                         header_key = self._normalize_header(cell.get("title") or "")
-                    if not header_key or header_key not in SOURCE_TO_CANONICAL_FIELDS:
+                    if not header_key:
                         continue
                     row[header_key] = cell.text_content().strip()
                 row["event_name"] = event_name
@@ -526,69 +541,97 @@ class RfeaRankingConnector(SourceConnector):
         season: str,
         include_foreign: bool,
         all_modes: bool,
+        style_values: Optional[List[str]] = None,
+        gender_values: Optional[List[str]] = None,
+        category_key: str = DEFAULT_CATEGORY_KEY,
+        master: str = "0",
     ) -> List[Dict[str, str]]:
-        endpoint = f"{base}/options/ranking/{season}/AL/145/0/2/0"
-        response = self._request_with_retries(
-            endpoint,
-            headers={"User-Agent": "Mozilla/5.0"},
-            context={"stage": "discover_options", "season": season},
-            record_failure=False,
-        )
-        if response is None:
-            raise RuntimeError(f"Failed ranking options discovery after retries: {endpoint}")
-        try:
-            response.raise_for_status()
-        except requests.HTTPError as exc:
-            status_code = getattr(response, "status_code", "unknown")
-            body_preview = (getattr(response, "text", "") or "")[:300]
-            raise RuntimeError(
-                f"Failed ranking options discovery: {endpoint} returned {status_code}. Body: {body_preview}"
-            ) from exc
-        payload = response.json()
-        events = payload.get("event") or payload.get("prueba") or []
-        types = payload.get("type") or []
-        type_keys = [str(item.get("key") or "").strip() for item in types]
-        type_keys = [value for value in type_keys if value]
-        if not type_keys:
-            type_keys = ["0"]
+        styles = style_values or list(STYLE_LABELS)
+        genders = gender_values or list(GENDER_LABELS)
 
         if all_modes:
             wind_values = ["true", "false"]
-            short_values = ["true", "false"]
         else:
             wind_values = ["false"]
-            short_values = ["false"]
 
         combos: List[Dict[str, str]] = []
         foreign = "1" if include_foreign else "0"
-        for event in events:
-            raw_value = str(event.get("key") or event.get("id") or "").strip()
-            if "::" in raw_value:
-                event_id, event_short = raw_value.split("::", 1)
-            else:
-                event_id, event_short = raw_value, "0"
-            value = event_id.strip()
-            if not value:
-                continue
-            for sector_type in type_keys:
-                for wind in wind_values:
-                    for short in short_values:
-                        combos.append(
-                            {
-                                "cat": "145",
-                                "master": "0",
-                                "type": sector_type,
-                                "wind": wind,
-                                "all": "false",
-                                "foreign": foreign,
-                                "event": value,
-                                "fed": "0",
-                                "club": "0",
-                                "short": short if short != "false" else event_short,
-                                "circuito": "false",
-                                "crono": "false",
-                            }
-                        )
+        for style in styles:
+            for gender in genders:
+                endpoint = f"{base}/options/ranking/{season}/{style}/{category_key}/{master}/{gender}/0"
+                response = self._request_with_retries(
+                    endpoint,
+                    headers={"User-Agent": "Mozilla/5.0"},
+                    context={
+                        "stage": "discover_options",
+                        "season": season,
+                        "style": style,
+                        "category_key": category_key,
+                        "master": master,
+                        "gender": gender,
+                    },
+                    record_failure=False,
+                )
+                if response is None:
+                    raise RuntimeError(f"Failed ranking options discovery after retries: {endpoint}")
+                try:
+                    response.raise_for_status()
+                except requests.HTTPError as exc:
+                    status_code = getattr(response, "status_code", "unknown")
+                    body_preview = (getattr(response, "text", "") or "")[:300]
+                    raise RuntimeError(
+                        f"Failed ranking options discovery: {endpoint} returned {status_code}. Body: {body_preview}"
+                    ) from exc
+                payload = response.json()
+                events = payload.get("event") or payload.get("prueba") or []
+                types = payload.get("type") or []
+                type_options = []
+                for item in types:
+                    type_key = str(item.get("key") or "").strip()
+                    if not type_key:
+                        continue
+                    type_options.append((type_key, str(item.get("value") or type_key).strip()))
+                if not type_options:
+                    type_options = [("0", "0")]
+
+                for event in events:
+                    raw_value = str(event.get("key") or event.get("id") or "").strip()
+                    if "::" in raw_value:
+                        event_id, discovered_variant = raw_value.split("::", 1)
+                    else:
+                        event_id, discovered_variant = raw_value, "0"
+                    event_key = event_id.strip()
+                    if not event_key:
+                        continue
+                    event_label = str(event.get("value") or event.get("label") or event_key).strip()
+                    for type_key, type_label in type_options:
+                        for wind in wind_values:
+                            combos.append(
+                                {
+                                    "style": style,
+                                    "style_label": STYLE_LABELS.get(style, style),
+                                    "category_key": category_key,
+                                    "category_label": (
+                                        str(payload.get("category_label") or "").strip()
+                                        or (DEFAULT_CATEGORY_LABEL if category_key == DEFAULT_CATEGORY_KEY else category_key)
+                                    ),
+                                    "master": master,
+                                    "gender": gender,
+                                    "gender_label": GENDER_LABELS.get(gender, gender),
+                                    "type": type_key,
+                                    "type_label": type_label,
+                                    "wind": wind,
+                                    "all": "false",
+                                    "foreign": foreign,
+                                    "event": event_key,
+                                    "event_label": event_label,
+                                    "event_variant": discovered_variant,
+                                    "fed": "0",
+                                    "club": "0",
+                                    "circuito": "false",
+                                    "crono": "false",
+                                }
+                            )
         return combos
 
     def _request_with_retries(
@@ -705,14 +748,18 @@ class RfeaRankingConnector(SourceConnector):
                 return f"scope:{scope_key}"
             scope_fields = [
                 "season",
+                "style",
                 "event",
+                "category_key",
                 "cat",
                 "master",
+                "gender",
                 "wind",
                 "all",
                 "foreign",
                 "fed",
                 "club",
+                "event_variant",
                 "short",
                 "circuito",
                 "crono",
@@ -745,7 +792,7 @@ class RfeaRankingConnector(SourceConnector):
     @staticmethod
     def _build_ranking_scope_endpoint(base: str, filters: Dict[str, str], page: int, count: int) -> str:
         season = filters.get("season", "")
-        cat = filters.get("cat", "absoluto")
+        cat = filters.get("category_key", filters.get("cat", "absoluto"))
         master = filters.get("master", "false")
         wind = filters.get("wind", "false")
         all_val = filters.get("all", "false")
@@ -753,7 +800,8 @@ class RfeaRankingConnector(SourceConnector):
         event = filters.get("event", "")
         fed = filters.get("fed", "0")
         club = filters.get("club", "0")
-        short = filters.get("short", "false")
+        # style is the top mode; event_variant is the later URL slot observed as 0|1.
+        short = filters.get("event_variant", filters.get("short", "false"))
         circuito = filters.get("circuito", "false")
         crono = filters.get("crono", "false")
         return (
@@ -791,7 +839,29 @@ class RfeaRankingConnector(SourceConnector):
             "athlete_name",
             row.get("ATLETA") or row.get("athlete_name") or filters.get("athlete_name"),
         )
-        normalized.setdefault("event_name", row.get("PRUEBA") or row.get("event_name"))
+        normalized.setdefault("event_name", row.get("PRUEBA") or row.get("event_name") or filters.get("event_label"))
+        for field in (
+            "season",
+            "style",
+            "style_label",
+            "category_key",
+            "category_label",
+            "master",
+            "gender",
+            "gender_label",
+            "type",
+            "type_label",
+            "event",
+            "event_label",
+            "event_variant",
+            "wind",
+            "foreign",
+            "fed",
+            "club",
+            "circuito",
+            "crono",
+        ):
+            normalized[field] = filters.get(field)
         normalized["source_url"] = source_url
         normalized["page_number"] = page_number
         normalized["filters"] = json.dumps(filters, ensure_ascii=False, sort_keys=True)
