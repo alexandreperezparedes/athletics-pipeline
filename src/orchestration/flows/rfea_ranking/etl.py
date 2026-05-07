@@ -39,7 +39,35 @@ def _athlete_base_path() -> str:
     return os.path.join(_bronze_entity_dir(), "athlete_base", "latest.json")
 
 
-_OPTIONAL_BRONZE_COLUMNS = ("ST", "CAMPEONATO")
+_OPTIONAL_BRONZE_COLUMNS = (
+    "ATLETA",
+    "MARCA",
+    "ST",
+    "VIENTO",
+    "F.N.",
+    "PAÍS",
+    "FED.",
+    "CLUB",
+    "CAMPEONATO",
+    "POS.",
+    "CIUDAD",
+    "FECHA",
+    "athlete_id",
+    "event_name",
+    "season",
+    "style",
+    "style_label",
+    "category_key",
+    "category_label",
+    "master",
+    "gender",
+    "gender_label",
+    "type",
+    "type_label",
+    "event",
+    "event_label",
+    "event_variant",
+)
 
 
 class RfeaRankingFlow(BaseFlow):
@@ -236,6 +264,12 @@ class RfeaRankingFlow(BaseFlow):
     def _silver(self, date: Optional[str] = None) -> Any:
         source = _bronze_entity_dir()
         df = JsonConnector().run(source, date=date, mode="exact" if date else "latest")
+        if "athlete_name" in df.columns:
+            if "ATLETA" in df.columns:
+                df = df.withColumn("ATLETA", sf.coalesce(sf.col("ATLETA"), sf.col("athlete_name")))
+            else:
+                df = df.withColumn("ATLETA", sf.col("athlete_name"))
+            df = df.drop("athlete_name")
         for column in _OPTIONAL_BRONZE_COLUMNS:
             if column not in df.columns:
                 df = df.withColumn(column, sf.lit(None).cast(StringType()))

@@ -408,6 +408,12 @@ def test_ingest_persists_deduplicated_athlete_base(monkeypatch, tmp_path: Path):
 def test_silver_handles_bronze_rows_without_optional_columns(monkeypatch):
     flow = RfeaRankingFlow()
     spark = config.get_spark()
+    spark.sql("DROP VIEW IF EXISTS silver.athletes")
+    spark.sql("CREATE DATABASE IF NOT EXISTS silver")
+    spark.sql(
+        "CREATE OR REPLACE VIEW silver.athletes AS "
+        "SELECT CAST(NULL AS INT) AS athlete_id, CAST(NULL AS STRING) AS alias_normalized WHERE 1 = 0"
+    )
     bronze_df = spark.createDataFrame(
         [
             {
@@ -435,10 +441,122 @@ def test_silver_handles_bronze_rows_without_optional_columns(monkeypatch):
     monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.JsonConnector.run", lambda *args, **kwargs: bronze_df)
     monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.DeltaSink.run", lambda *args, **kwargs: "silver.rfea_ranking")
 
-    result = flow._silver()
-    row = result.collect()[0]
+    try:
+        result = flow._silver()
+        row = result.collect()[0]
 
-    assert "reaction_time" in result.columns
-    assert "championship" in result.columns
-    assert row["reaction_time"] is None
-    assert row["championship"] is None
+        assert "reaction_time" in result.columns
+        assert "championship" in result.columns
+        assert row["athlete_id"] is None
+        assert row["reaction_time"] is None
+        assert row["championship"] is None
+    finally:
+        spark.sql("DROP VIEW IF EXISTS silver.athletes")
+
+
+def test_silver_derives_source_backed_dimensions(monkeypatch):
+    flow = RfeaRankingFlow()
+    spark = config.get_spark()
+    spark.sql("DROP VIEW IF EXISTS silver.athletes")
+    spark.sql("CREATE DATABASE IF NOT EXISTS silver")
+    spark.sql("CREATE OR REPLACE VIEW silver.athletes AS SELECT 101 AS athlete_id, 'runner one' AS alias_normalized")
+    bronze_df = spark.createDataFrame(
+        [
+            {
+                "athlete_id": "RFEA-1",
+                "ATLETA": "Runner One",
+                "MARCA": "6.60",
+                "event_name": "60m flat",
+                "season": "2025",
+                "style": "PC",
+                "style_label": "Short track",
+                "category_key": "145",
+                "category_label": "Absoluta",
+                "master": "0",
+                "gender": "2",
+                "gender_label": "Femenino",
+                "type": "4",
+                "type_label": "Velocidad",
+                "event": "evt-1",
+                "event_label": "60m ST",
+                "event_variant": "1",
+                "source_url": "https://example.test",
+                "page_number": 1,
+                "filters": "{}",
+                "fetched_at": "2026-05-07T00:00:00",
+                "scope_key": "scope-1",
+                "row_hash": "hash-1",
+            }
+        ]
+    )
+
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.JsonConnector.run", lambda *args, **kwargs: bronze_df)
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.DeltaSink.run", lambda *args, **kwargs: "silver.rfea_ranking")
+
+    try:
+        result = flow._silver()
+        row = result.collect()[0]
+
+        assert row["rfea_athlete_id"] == "RFEA-1"
+        assert row["athlete_id"] == 101
+        assert row["athlete_name"] == "Runner One"
+        assert row["event_name"] == "60m flat"
+        assert row["season"] == "2025"
+        assert row["category_name"] == "Absoluta"
+        assert row["gender_name"] == "Femenino"
+        assert row["sector_name"] == "Velocidad"
+        assert row["style_name"] == "Short track"
+        assert row["main_category"] == "short_track"
+    finally:
+        spark.sql("DROP VIEW IF EXISTS silver.athletes")
+
+
+def test_silver_keeps_unmatched_rows_with_null_canonical_athlete_id(monkeypatch):
+    flow = RfeaRankingFlow()
+    spark = config.get_spark()
+    spark.sql("DROP VIEW IF EXISTS silver.athletes")
+    spark.sql("CREATE DATABASE IF NOT EXISTS silver")
+    spark.sql("CREATE OR REPLACE VIEW silver.athletes AS SELECT 101 AS athlete_id, 'someone else' AS alias_normalized")
+    bronze_df = spark.createDataFrame(
+        [
+            {
+                "athlete_id": "RFEA-9",
+                "ATLETA": "Unknown Runner",
+                "MARCA": "6.80",
+                "event_name": "60m flat",
+                "event_label": "60m ST",
+                "season": "2025",
+                "style": "PC",
+                "style_label": "Short track",
+                "category_key": "145",
+                "category_label": "Absoluta",
+                "master": "0",
+                "gender": "2",
+                "gender_label": "Femenino",
+                "type": "4",
+                "type_label": "Velocidad",
+                "event": "evt-9",
+                "event_variant": "1",
+                "source_url": "https://example.test",
+                "page_number": 1,
+                "filters": "{}",
+                "fetched_at": "2026-05-07T00:00:00",
+                "scope_key": "scope-9",
+                "row_hash": "hash-9",
+            }
+        ]
+    )
+
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.JsonConnector.run", lambda *args, **kwargs: bronze_df)
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.DeltaSink.run", lambda *args, **kwargs: "silver.rfea_ranking")
+
+    try:
+        result = flow._silver()
+        row = result.collect()[0]
+
+        assert row["rfea_athlete_id"] == "RFEA-9"
+        assert row["athlete_id"] is None
+        assert row["athlete_name"] == "Unknown Runner"
+        assert row["event_name"] == "60m flat"
+    finally:
+        spark.sql("DROP VIEW IF EXISTS silver.athletes")

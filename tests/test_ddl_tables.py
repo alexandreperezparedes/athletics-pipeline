@@ -1,4 +1,5 @@
 """Tests for the tables.py DDL registry."""
+
 from src.orchestration.ddl.tables import SILVER_TABLES, GOLD_TABLES, all_tables
 from src.utils.config import config
 
@@ -27,27 +28,63 @@ def test_gold_tables_no_pipeline_meta():
         assert "_ingest_timestamp" not in ddl, f"{full_name} has _ingest_timestamp"
 
 
-def test_all_tables_bootstrap():
+def test_all_tables_bootstrap(tmp_path):
     """After running silver+gold init modules, every table in tables.py exists in the catalog."""
-    spark = config.get_spark()
-    for db in ("silver", "gold"):
-        spark.sql(f"DROP DATABASE IF EXISTS {db} CASCADE")
-
     import runpy
-    runpy.run_module("src.orchestration.ddl.silver", run_name="__main__")
-    runpy.run_module("src.orchestration.ddl.gold", run_name="__main__")
+    original_spark = config.get_spark()
+    original_config = dict(config.SPARK_CONFIG)
+    warehouse_dir = (tmp_path / "warehouse").as_posix()
+    metastore_dir = (tmp_path / "metastore").as_posix()
 
-    catalog_tables = set()
-    for db in ("silver", "gold"):
-        for table in spark.catalog.listTables(db):
-            catalog_tables.add(f"{db}.{table.name}")
+    original_spark.stop()
+    config.SPARK = None
+    config.SPARK_CONFIG = {
+        **original_config,
+        "spark.sql.warehouse.dir": warehouse_dir,
+        "spark.hadoop.javax.jdo.option.ConnectionURL": f"jdbc:derby:{metastore_dir};create=true",
+    }
 
-    declared = set(all_tables().keys())
-    missing = declared - catalog_tables
-    assert not missing, f"Tables declared in tables.py but missing in catalog: {missing}"
+    try:
+        spark = config.get_spark()
+        runpy.run_module("src.orchestration.ddl.silver", run_name="__main__")
+        runpy.run_module("src.orchestration.ddl.gold", run_name="__main__")
+
+        catalog_tables = set()
+        for db in ("silver", "gold"):
+            for table in spark.catalog.listTables(db):
+                catalog_tables.add(f"{db}.{table.name}")
+
+        declared = set(all_tables().keys())
+        missing = declared - catalog_tables
+        assert not missing, f"Tables declared in tables.py but missing in catalog: {missing}"
+    finally:
+        if config.SPARK is not None:
+            config.SPARK.stop()
+        config.SPARK = None
+        config.SPARK_CONFIG = original_config
 
 
 def test_rfea_tables_declared():
     assert "silver.rfea_ranking" in SILVER_TABLES
     assert "silver.rfea_ranking_state" in SILVER_TABLES
     assert "gold.rfea_ranking" in GOLD_TABLES
+
+
+def test_rfea_silver_schema_includes_source_backed_dimensions():
+    ddl = SILVER_TABLES["silver.rfea_ranking"]
+
+    assert "rfea_athlete_id" in ddl
+    assert "athlete_id" in ddl
+    assert "event_key" in ddl
+    assert "season" in ddl
+    assert "style_code" in ddl
+    assert "style_name" in ddl
+    assert "main_category" in ddl
+    assert "category_key" in ddl
+    assert "category_name" in ddl
+    assert "master_category" in ddl
+    assert "gender_key" in ddl
+    assert "gender_name" in ddl
+    assert "sector_key" in ddl
+    assert "sector_name" in ddl
+    assert "event_variant" in ddl
