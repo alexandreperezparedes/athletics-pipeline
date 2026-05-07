@@ -18,3 +18,6 @@ export_profile: real
 exports:
   sample: "data/export/sample"
   real: "data/export/real"
+
+rfea_ranking:
+  reuse_filters: false

@@ -20,6 +20,7 @@ from urllib.parse import urljoin
 
 import requests
 from lxml import html as lxml_html
+from loguru import logger
 
 from .base import SourceConnector
 
@@ -64,6 +65,9 @@ class RfeaRankingConnector(SourceConnector):
         self.last_success_scope_key = ""
         self.last_success_page = 0
         self._blocked_targets_streak: List[str] = []
+        self._filters_by_season: Dict[str, List[Dict[str, str]]] = {}
+        self._scope_ingest_status: Dict[str, Dict[str, Any]] = {}
+        self._page_success_callback: Optional[Any] = None
 
     @staticmethod
     def build_scope_key(filters: Dict[str, str]) -> str:
@@ -77,6 +81,15 @@ class RfeaRankingConnector(SourceConnector):
         self.last_success_scope_key = ""
         self.last_success_page = 0
         self._blocked_targets_streak = []
+        self._filters_by_season = {
+            str(season): [dict(scope) for scope in scopes]
+            for season, scopes in dict(kwargs.get("filters_by_season") or {}).items()
+        }
+        self._scope_ingest_status = {
+            str(scope_key): dict(status)
+            for scope_key, status in dict(kwargs.get("scope_ingest_status") or {}).items()
+        }
+        self._page_success_callback = kwargs.get("page_success_callback")
         mode = kwargs.get("mode", "full")
         seasons = kwargs.get("seasons") or ["2025"]
         discovery_mode = kwargs.get("discovery_mode", "ranking")
@@ -90,6 +103,21 @@ class RfeaRankingConnector(SourceConnector):
         all_modes = bool(kwargs.get("all_modes", False))
         resume_scope_key = str(kwargs.get("resume_scope_key") or "").strip()
         resume_page = int(kwargs.get("resume_page", 0) or 0)
+        reuse_filters = bool(
+            kwargs.get("reuse_current_season_filters", kwargs.get("reuse_filters", False))
+        )
+        logger.info(
+            "[rfea_ranking] connector start mode={} seasons={} discovery={} page_size={} max_pages_per_scope={} include_foreign={} all_modes={} resume_scope={} resume_page={}",
+            mode,
+            seasons,
+            discovery_mode,
+            page_size,
+            max_pages_per_scope,
+            include_foreign,
+            all_modes,
+            bool(resume_scope_key),
+            resume_page,
+        )
 
         filter_space = self._discover_filter_space(
             source=source,
@@ -102,6 +130,7 @@ class RfeaRankingConnector(SourceConnector):
             max_pages_per_scope=max_pages_per_scope,
             include_foreign=include_foreign,
             all_modes=all_modes,
+            reuse_filters=reuse_filters,
         )
         scope_requests = self._build_scope_requests(filter_space, mode=mode)
 
@@ -111,38 +140,72 @@ class RfeaRankingConnector(SourceConnector):
             if self.stopped_on_ban:
                 break
             scope_key = self.build_scope_key(scope)
+            scope_status = self._scope_ingest_status.setdefault(scope_key, self._new_scope_status(scope=scope, scope_key=scope_key))
+            logger.debug("[rfea_ranking] scope start key={} filters={}", scope_key, scope)
+            if not resume_active and str(scope_status.get("status") or "") in {"completed", "invalid"}:
+                continue
             scope_start_page = start_page
             if resume_active:
                 if scope_key != resume_scope_key:
                     continue
                 scope_start_page = max(start_page, resume_page + 1)
                 resume_active = False
+                logger.info("[rfea_ranking] resume hit scope={} start_page={}", scope_key, scope_start_page)
+            else:
+                scope_start_page = self._resume_page_for_scope(scope_status=scope_status, start_page=start_page)
+
+            scope_status.update(
+                {
+                    "status": "in_progress",
+                    "filters": dict(scope),
+                    "scope_key": scope_key,
+                }
+            )
 
             for page in range(scope_start_page, start_page + max_pages):
                 if self.stopped_on_ban:
                     break
+                scope_status["last_page_attempted"] = page
                 try:
+                    logger.debug("[rfea_ranking] fetch scope={} page={}", scope_key, page)
+                    fetch_filters = dict(scope)
+                    fetch_filters["scope_key"] = scope_key
                     payload = self._fetch_scope_page(
                         source=source,
-                        filters=scope,
+                        filters=fetch_filters,
                         page=page,
                         page_size=page_size,
                     )
                 except requests.RequestException:
+                    scope_status["status"] = "failed"
+                    logger.warning("[rfea_ranking] request exception scope={} page={} stopping scope", scope_key, page)
                     break
                 if payload is None:
+                    scope_status["status"] = "blocked" if self.stopped_on_ban else "failed"
+                    logger.debug("[rfea_ranking] empty payload scope={} page={} stopping scope", scope_key, page)
                     break
                 extracted = self._extract_rows_from_response(payload)
                 if not extracted:
+                    scope_status["status"] = "invalid" if page == scope_start_page else "completed"
+                    logger.debug("[rfea_ranking] no rows scope={} page={} stopping scope", scope_key, page)
                     break
                 page_athlete_ids = {str(row.get("athlete_id", "")).strip() for row in extracted}
                 page_athlete_ids.discard("")
-                if page > start_page and not page_athlete_ids:
+                if page > scope_start_page and not page_athlete_ids:
+                    scope_status["status"] = "completed"
+                    logger.debug("[rfea_ranking] no athlete ids scope={} page={} stopping scope", scope_key, page)
                     break
                 self.last_success_scope_key = scope_key
                 self.last_success_page = page
+                scope_status.update(
+                    {
+                        "status": "valid",
+                        "last_page_succeeded": page,
+                    }
+                )
+                normalized_rows = []
                 for row in extracted:
-                    rows.append(
+                    normalized_rows.append(
                         self._normalize_row_payload(
                             row=row,
                             source_url=source,
@@ -151,10 +214,32 @@ class RfeaRankingConnector(SourceConnector):
                             scope_key=scope_key,
                         )
                     )
+                rows.extend(normalized_rows)
+                if callable(self._page_success_callback):
+                    self._page_success_callback(
+                        rows=list(normalized_rows),
+                        filters_by_season=self.get_filters_by_season(),
+                        scope_ingest_status=self.get_scope_ingest_status(),
+                        run_status=self.get_run_status(),
+                    )
+            logger.debug("[rfea_ranking] scope end key={} last_page={} total_rows={}", scope_key, self.last_success_page, len(rows))
+        logger.info(
+            "[rfea_ranking] connector finished rows={} failures={} stopped_on_ban={} blocked_targets={}",
+            len(rows),
+            len(self.failures),
+            self.stopped_on_ban,
+            len(self._blocked_targets_streak),
+        )
         return rows
 
     def get_failures(self) -> List[Dict[str, Any]]:
         return list(self.failures)
+
+    def get_filters_by_season(self) -> Dict[str, List[Dict[str, str]]]:
+        return {season: [dict(scope) for scope in scopes] for season, scopes in self._filters_by_season.items()}
+
+    def get_scope_ingest_status(self) -> Dict[str, Dict[str, Any]]:
+        return {scope_key: dict(status) for scope_key, status in self._scope_ingest_status.items()}
 
     def get_run_status(self) -> Dict[str, Any]:
         return {
@@ -177,6 +262,7 @@ class RfeaRankingConnector(SourceConnector):
         max_pages_per_scope: int,
         include_foreign: bool,
         all_modes: bool,
+        reuse_filters: bool,
     ) -> List[Dict[str, str]]:
         base = self._base_host(source)
         if discovery_mode == "autocomplete":
@@ -200,16 +286,60 @@ class RfeaRankingConnector(SourceConnector):
         scope_space: List[Dict[str, str]] = []
         season_values = seasons if (mode in {"season", "delta"} and seasons) else [seasons[0]]
         for season in season_values:
-            ranking_scopes = self._discover_ranking_scopes(
+            ranking_scopes = self._resolve_filters_by_season(
                 base=base,
                 season=season,
-                page_size=page_size,
-                max_pages=max_pages_per_scope,
                 include_foreign=include_foreign,
                 all_modes=all_modes,
+                reuse_filters=reuse_filters,
             )
             scope_space.extend(ranking_scopes)
         return scope_space
+
+    def _resolve_filters_by_season(
+        self,
+        base: str,
+        season: str,
+        include_foreign: bool,
+        all_modes: bool,
+        reuse_filters: bool,
+    ) -> List[Dict[str, str]]:
+        cached = [dict(scope) for scope in self._filters_by_season.get(season, [])]
+        current_season = str(datetime.now().year)
+        use_cached = bool(cached) and (season != current_season or reuse_filters)
+        if use_cached:
+            return cached
+
+        combos = self._discover_filter_combinations(base, season, include_foreign=include_foreign, all_modes=all_modes)
+        scopes = []
+        for combo in combos:
+            scope = dict(combo)
+            scope["season"] = season
+            scope["scope_type"] = "ranking"
+            scopes.append(scope)
+        self._filters_by_season[season] = [dict(scope) for scope in scopes]
+        return scopes
+
+    @staticmethod
+    def _resume_page_for_scope(scope_status: Dict[str, Any], start_page: int) -> int:
+        status = str(scope_status.get("status") or "")
+        if status not in {"valid", "in_progress", "blocked", "failed"}:
+            return start_page
+        last_page_succeeded = int(scope_status.get("last_page_succeeded") or 0)
+        if last_page_succeeded <= 0:
+            return start_page
+        return max(start_page, last_page_succeeded + 1)
+
+    @staticmethod
+    def _new_scope_status(scope: Dict[str, str], scope_key: str) -> Dict[str, Any]:
+        return {
+            "scope_key": scope_key,
+            "status": "not_checked",
+            "season": str(scope.get("season") or ""),
+            "filters": dict(scope),
+            "last_page_attempted": 0,
+            "last_page_succeeded": 0,
+        }
 
     def _build_scope_requests(self, filter_space: Iterable[Dict[str, str]], mode: str) -> List[Dict[str, str]]:
         return [dict(scope) for scope in filter_space]
@@ -481,6 +611,13 @@ class RfeaRankingConnector(SourceConnector):
             except requests.RequestException as exc:
                 last_error = str(exc)
                 response = None
+                logger.debug(
+                    "[rfea_ranking] request error attempt {}/{} endpoint={} error={}",
+                    attempt,
+                    attempts,
+                    endpoint,
+                    last_error,
+                )
             else:
                 last_status = response.status_code
                 if 200 <= response.status_code < 300:
@@ -497,9 +634,24 @@ class RfeaRankingConnector(SourceConnector):
                         )
                     return None
                 last_error = (response.text or "")[:300]
+                logger.debug(
+                    "[rfea_ranking] retriable status attempt {}/{} endpoint={} status={} context={}",
+                    attempt,
+                    attempts,
+                    endpoint,
+                    response.status_code,
+                    context,
+                )
 
             if attempt < attempts:
                 sleep_for = min(delay_seconds, self.retry_max_seconds)
+                logger.debug(
+                    "[rfea_ranking] retrying attempt {}/{} endpoint={} sleep={}s",
+                    attempt + 1,
+                    attempts,
+                    endpoint,
+                    float(sleep_for),
+                )
                 time.sleep(sleep_for)
                 delay_seconds = min(delay_seconds * 2, self.retry_max_seconds)
 
@@ -511,6 +663,13 @@ class RfeaRankingConnector(SourceConnector):
                 attempts=attempts,
                 context=context,
             )
+        logger.warning(
+            "[rfea_ranking] request failed after retries endpoint={} attempts={} status={} context={}",
+            endpoint,
+            attempts,
+            last_status,
+            context,
+        )
         if last_status == 403:
             self._track_forbidden_target(context=context, endpoint=endpoint)
         return None
@@ -522,18 +681,28 @@ class RfeaRankingConnector(SourceConnector):
         if target in self._blocked_targets_streak:
             return
         self._blocked_targets_streak.append(target)
+        logger.warning(
+            "[rfea_ranking] blocked target {} ({}/{})",
+            target,
+            len(self._blocked_targets_streak),
+            self.ban_distinct_target_threshold,
+        )
         if len(self._blocked_targets_streak) < self.ban_distinct_target_threshold:
             return
         self.stopped_on_ban = True
         self.stop_reason = (
             f"Stopped after {len(self._blocked_targets_streak)} consecutive 403 responses on distinct targets"
         )
+        logger.error("[rfea_ranking] {}", self.stop_reason)
 
     def _target_from_context(self, context: Optional[Dict[str, Any]], endpoint: str) -> str:
         if not context:
             return endpoint
         stage = str(context.get("stage") or "")
         if stage == "fetch_page":
+            scope_key = str(context.get("scope_key") or "").strip()
+            if scope_key:
+                return f"scope:{scope_key}"
             scope_fields = [
                 "season",
                 "event",

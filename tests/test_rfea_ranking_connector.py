@@ -2,10 +2,30 @@ from __future__ import annotations
 
 from typing import Any, Dict
 
+from src.connectors.sources import rfea_ranking as ranking_module
 from src.connectors.sources.rfea_ranking import (
     RfeaRankingConnector,
     SOURCE_TO_CANONICAL_FIELDS,
 )
+
+
+def _ranking_scope(event: str = "60ml", season: str = "2025") -> Dict[str, str]:
+    return {
+        "scope_type": "ranking",
+        "season": season,
+        "event": event,
+        "cat": "145",
+        "master": "0",
+        "type": "4",
+        "wind": "false",
+        "all": "false",
+        "foreign": "1",
+        "fed": "0",
+        "club": "0",
+        "short": "0",
+        "circuito": "false",
+        "crono": "false",
+    }
 
 
 def test_source_field_mapping_is_complete():
@@ -279,6 +299,48 @@ def test_request_with_retries_records_failure(monkeypatch):
     assert connector.get_failures()[0]["attempts"] == 3
 
 
+def test_request_with_retries_logs_attempts_and_backoff(monkeypatch):
+    class FakeResponse:
+        def __init__(self, status_code: int, body: str = "") -> None:
+            self.status_code = status_code
+            self._body = body
+
+        @property
+        def text(self) -> str:
+            return self._body
+
+    def fake_get(*args: Any, **kwargs: Any) -> FakeResponse:
+        return FakeResponse(403, "blocked")
+
+    debug_logs = []
+    warning_logs = []
+
+    monkeypatch.setattr("src.connectors.sources.rfea_ranking.requests.get", fake_get)
+    monkeypatch.setattr("src.connectors.sources.rfea_ranking.time.sleep", lambda *_: None)
+    monkeypatch.setattr(
+        ranking_module.logger,
+        "debug",
+        lambda message, *args: debug_logs.append(str(message).format(*args)),
+    )
+    monkeypatch.setattr(
+        ranking_module.logger,
+        "warning",
+        lambda message, *args: warning_logs.append(str(message).format(*args)),
+    )
+
+    connector = RfeaRankingConnector(retry_max_attempts=3, retry_base_seconds=1, retry_max_seconds=360)
+    response = connector._request_with_retries(
+        "https://atletismorfea.es/ranking/2025/test",
+        context={"stage": "fetch_page", "page": 1, "season": "2025", "event": "60"},
+    )
+
+    assert response is None
+    assert any("retrying" in msg for msg in debug_logs)
+    assert any("sleep=1.0s" in msg for msg in debug_logs)
+    assert any("attempt 2/3" in msg for msg in debug_logs)
+    assert any("request failed after retries" in msg for msg in warning_logs)
+
+
 def test_run_stops_after_three_distinct_403_targets(monkeypatch):
     connector = RfeaRankingConnector(retry_max_attempts=1)
 
@@ -309,6 +371,31 @@ def test_run_stops_after_three_distinct_403_targets(monkeypatch):
     assert rows == []
     assert connector.get_run_status()["stopped_on_ban"] is True
     assert connector.get_run_status()["blocked_target_count"] == 3
+
+
+def test_run_counts_repeated_403_pages_in_same_scope_as_one_blocked_target(monkeypatch):
+    connector = RfeaRankingConnector(retry_max_attempts=1)
+    scope = _ranking_scope(event="solo")
+
+    monkeypatch.setattr(connector, "_discover_filter_space", lambda **kwargs: [scope])
+
+    class FakeResponse:
+        def __init__(self, status_code: int, body: str = "") -> None:
+            self.status_code = status_code
+            self._body = body
+
+        @property
+        def text(self) -> str:
+            return self._body
+
+    monkeypatch.setattr("src.connectors.sources.rfea_ranking.requests.get", lambda *args, **kwargs: FakeResponse(403, "blocked"))
+    monkeypatch.setattr("src.connectors.sources.rfea_ranking.time.sleep", lambda *_: None)
+
+    rows = connector.run(mode="season", seasons=["2025"], discovery_mode="ranking", max_pages=3)
+
+    assert rows == []
+    assert connector.get_run_status()["stopped_on_ban"] is False
+    assert connector.get_run_status()["blocked_target_count"] == 1
 
 
 def test_run_resumes_after_checkpoint_scope_page(monkeypatch):
@@ -344,3 +431,143 @@ def test_run_resumes_after_checkpoint_scope_page(monkeypatch):
     assert rows
     assert ("a", 1) not in calls
     assert ("a", 2) in calls
+
+
+def test_run_reuses_cached_filters_for_current_season_when_override_enabled(monkeypatch):
+    connector = RfeaRankingConnector()
+    current_season = str(ranking_module.datetime.now().year)
+    cached_scope = _ranking_scope(season=current_season)
+    calls = {"discover": 0}
+
+    def fail_if_discovery_runs(*args: Any, **kwargs: Any):
+        calls["discover"] += 1
+        raise AssertionError("filter discovery should not run when cached filters are reused")
+
+    monkeypatch.setattr(connector, "_discover_filter_combinations", fail_if_discovery_runs)
+    monkeypatch.setattr(connector, "_fetch_scope_page", lambda *args, **kwargs: "")
+
+    connector.run(
+        mode="season",
+        seasons=[current_season],
+        discovery_mode="ranking",
+        filters_by_season={current_season: [cached_scope]},
+        reuse_current_season_filters=True,
+    )
+
+    assert calls["discover"] == 0
+
+
+def test_run_ranking_mode_does_not_duplicate_page_requests_between_scope_validation_and_ingest(monkeypatch):
+    class FakeResponse:
+        def __init__(self, payload: Any) -> None:
+            self._payload = payload
+            self.status_code = 200
+
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> Any:
+            if isinstance(self._payload, Exception):
+                raise self._payload
+            return self._payload
+
+        @property
+        def text(self) -> str:
+            return str(self._payload)
+
+    ranking_page_hits = {1: 0, 2: 0}
+
+    def fake_get(url: str, *args: Any, **kwargs: Any) -> FakeResponse:
+        if "/options/ranking/" in url:
+            return FakeResponse({"prueba": [{"id": "60ml"}], "type": [{"key": "4"}]})
+        if "/ranking/2025/" in url and "/4000/1/" in url:
+            ranking_page_hits[1] += 1
+            return FakeResponse(
+                """
+                <table class='tabla_ranking'>
+                  <th>MARCA</th>
+                  <tr><td>6.60</td><td><a href='/ranking/atleta?atleta=A1'>A1</a></td></tr>
+                </table>
+                """
+            )
+        if "/ranking/2025/" in url and "/4000/2/" in url:
+            ranking_page_hits[2] += 1
+            return FakeResponse("")
+        raise AssertionError(f"Unexpected URL {url}")
+
+    monkeypatch.setattr("src.connectors.sources.rfea_ranking.requests.get", fake_get)
+
+    rows = RfeaRankingConnector().run(
+        mode="season",
+        seasons=["2025"],
+        discovery_mode="ranking",
+        page_size=4000,
+        max_pages_per_scope=5,
+    )
+
+    assert rows
+    assert ranking_page_hits[1] == 1
+    assert ranking_page_hits[2] == 1
+
+
+def test_run_resumes_scope_from_saved_status_last_page_succeeded(monkeypatch):
+    connector = RfeaRankingConnector()
+    scope = _ranking_scope(event="a")
+    calls = []
+
+    monkeypatch.setattr(connector, "_discover_filter_space", lambda **kwargs: [scope])
+
+    def fake_fetch_scope_page(source, filters, page, page_size):
+        calls.append(page)
+        if page == 9:
+            return ""
+        return "<table class='tabla_ranking'><th>MARCA</th><tr><td>6.60</td><td><a href='/ranking/atleta?atleta=A1'>A1</a></td></tr></table>"
+
+    monkeypatch.setattr(connector, "_fetch_scope_page", fake_fetch_scope_page)
+
+    connector.run(
+        mode="season",
+        seasons=["2025"],
+        discovery_mode="ranking",
+        max_pages=9,
+        scope_ingest_status={
+            connector.build_scope_key(scope): {
+                "status": "in_progress",
+                "last_page_succeeded": 7,
+            }
+        },
+    )
+
+    assert calls == [8, 9]
+
+
+def test_scope_status_marks_invalid_when_first_page_is_empty(monkeypatch):
+    connector = RfeaRankingConnector()
+    scope = _ranking_scope(event="empty")
+
+    monkeypatch.setattr(connector, "_discover_filter_space", lambda **kwargs: [scope])
+    monkeypatch.setattr(connector, "_fetch_scope_page", lambda *args, **kwargs: "")
+
+    connector.run(mode="season", seasons=["2025"], discovery_mode="ranking", max_pages=3)
+
+    scope_key = connector.build_scope_key(scope)
+    assert connector.get_scope_ingest_status()[scope_key]["status"] == "invalid"
+
+
+def test_scope_status_marks_completed_when_later_page_is_empty(monkeypatch):
+    connector = RfeaRankingConnector()
+    scope = _ranking_scope(event="done")
+
+    monkeypatch.setattr(connector, "_discover_filter_space", lambda **kwargs: [scope])
+
+    def fake_fetch_scope_page(source, filters, page, page_size):
+        if page == 1:
+            return "<table class='tabla_ranking'><th>MARCA</th><tr><td>6.60</td><td><a href='/ranking/atleta?atleta=A1'>A1</a></td></tr></table>"
+        return ""
+
+    monkeypatch.setattr(connector, "_fetch_scope_page", fake_fetch_scope_page)
+
+    connector.run(mode="season", seasons=["2025"], discovery_mode="ranking", max_pages=3)
+
+    scope_key = connector.build_scope_key(scope)
+    assert connector.get_scope_ingest_status()[scope_key]["status"] == "completed"

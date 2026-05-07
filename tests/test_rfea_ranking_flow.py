@@ -1,8 +1,10 @@
 import argparse
+import json
 from pathlib import Path
 
 from src.orchestration.flows.rfea_ranking import etl as rfea_etl
 from src.orchestration.flows.rfea_ranking.etl import RfeaRankingFlow
+from src.utils.config import config
 
 
 def test_rfea_flow_registered_in_cli_registry():
@@ -91,6 +93,44 @@ def test_rfea_flow_cli_parses_resume_flag(monkeypatch):
     assert captured["resume"] is True
 
 
+def test_rfea_flow_cli_parses_reuse_filters_flag(monkeypatch):
+    flow = RfeaRankingFlow()
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="flow")
+    flow.add_subparser(sub)
+    args = parser.parse_args(["rfea-ranking", "--mode", "season", "--season", "2025", "--reuse-filters"])
+
+    captured = {}
+
+    def fake_run(**kwargs):
+        captured.update(kwargs)
+        return {"bronze": None, "silver": None, "gold": None}
+
+    monkeypatch.setattr(flow, "run", fake_run)
+    code = flow._run_from_args(args)
+    assert code == 0
+    assert captured["reuse_filters"] is True
+
+
+def test_rfea_flow_cli_parses_max_pages_flag(monkeypatch):
+    flow = RfeaRankingFlow()
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="flow")
+    flow.add_subparser(sub)
+    args = parser.parse_args(["rfea-ranking", "--mode", "season", "--season", "2025", "--max-pages", "1"])
+
+    captured = {}
+
+    def fake_run(**kwargs):
+        captured.update(kwargs)
+        return {"bronze": None, "silver": None, "gold": None}
+
+    monkeypatch.setattr(flow, "run", fake_run)
+    code = flow._run_from_args(args)
+    assert code == 0
+    assert captured["max_pages"] == 1
+
+
 def test_ingest_writes_failure_ledger_when_present(monkeypatch, tmp_path: Path):
     flow = RfeaRankingFlow()
 
@@ -155,3 +195,250 @@ def test_ingest_passes_resume_checkpoint_to_connector(monkeypatch, tmp_path: Pat
 
     assert captured["resume_scope_key"] == "scope-1"
     assert captured["resume_page"] == 4
+
+
+def test_ingest_passes_max_pages_to_connector(monkeypatch, tmp_path: Path):
+    flow = RfeaRankingFlow()
+    captured = {}
+
+    class FakeConnector:
+        def run(self, *args, **kwargs):
+            captured.update(kwargs)
+            return []
+
+        def get_failures(self):
+            return []
+
+        def get_run_status(self):
+            return {"last_success_scope_key": "", "last_success_page": 0, "stopped_on_ban": False, "stop_reason": ""}
+
+    class FakeSink:
+        def run(self, records, dest, partitions=None):
+            return str(dest)
+
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.RfeaRankingConnector", lambda: FakeConnector())
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.JSONSink", lambda: FakeSink())
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl._bronze_entity_dir", lambda: str(tmp_path / "rfea_ranking"))
+    monkeypatch.setitem(rfea_etl.config.paths, "bronze", str(tmp_path))
+
+    flow._ingest(mode="season", seasons=["2025"], max_pages=1)
+
+    assert captured["max_pages"] == 1
+
+
+def test_ingest_loads_and_persists_filter_and_scope_artifacts(monkeypatch, tmp_path: Path):
+    flow = RfeaRankingFlow()
+    captured = {}
+
+    bronze_dir = tmp_path / "rfea_ranking"
+    (bronze_dir / "filters_by_season").mkdir(parents=True)
+    (bronze_dir / "filters_ingest_status").mkdir(parents=True)
+    (bronze_dir / "filters_by_season" / "latest.json").write_text(
+        json.dumps({"2025": [{"scope_type": "ranking", "season": "2025", "event": "60ml"}]}),
+        encoding="utf-8",
+    )
+    (bronze_dir / "filters_ingest_status" / "latest.json").write_text(
+        json.dumps({"scope-1": {"status": "completed", "last_page_succeeded": 3}}),
+        encoding="utf-8",
+    )
+
+    class FakeConnector:
+        def run(self, *args, **kwargs):
+            captured.update(kwargs)
+            return []
+
+        def get_failures(self):
+            return []
+
+        def get_run_status(self):
+            return {"last_success_scope_key": "scope-2", "last_success_page": 5, "stopped_on_ban": False, "stop_reason": ""}
+
+        def get_filters_by_season(self):
+            return {"2025": [{"scope_type": "ranking", "season": "2025", "event": "200"}]}
+
+        def get_scope_ingest_status(self):
+            return {"scope-2": {"status": "valid", "last_page_succeeded": 5}}
+
+    class FakeSink:
+        def run(self, records, dest, partitions=None):
+            return str(dest)
+
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.RfeaRankingConnector", lambda: FakeConnector())
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.JSONSink", lambda: FakeSink())
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl._bronze_entity_dir", lambda: str(bronze_dir))
+    monkeypatch.setitem(rfea_etl.config.paths, "bronze", str(tmp_path))
+
+    flow._ingest(mode="season", seasons=["2025"])
+
+    assert captured["filters_by_season"] == {"2025": [{"scope_type": "ranking", "season": "2025", "event": "60ml"}]}
+    assert captured["scope_ingest_status"] == {"scope-1": {"status": "completed", "last_page_succeeded": 3}}
+    assert json.loads((bronze_dir / "filters_by_season" / "latest.json").read_text(encoding="utf-8")) == {
+        "2025": [{"scope_type": "ranking", "season": "2025", "event": "200"}]
+    }
+    assert json.loads((bronze_dir / "filters_ingest_status" / "latest.json").read_text(encoding="utf-8")) == {
+        "scope-2": {"status": "valid", "last_page_succeeded": 5}
+    }
+
+
+def test_ingest_uses_config_reuse_filters_and_cli_override(monkeypatch, tmp_path: Path):
+    flow = RfeaRankingFlow()
+    captured = []
+
+    class FakeConnector:
+        def run(self, *args, **kwargs):
+            captured.append(kwargs)
+            return []
+
+        def get_failures(self):
+            return []
+
+        def get_run_status(self):
+            return {"last_success_scope_key": "", "last_success_page": 0, "stopped_on_ban": False, "stop_reason": ""}
+
+        def get_filters_by_season(self):
+            return {}
+
+        def get_scope_ingest_status(self):
+            return {}
+
+    class FakeSink:
+        def run(self, records, dest, partitions=None):
+            return str(dest)
+
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.RfeaRankingConnector", lambda: FakeConnector())
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.JSONSink", lambda: FakeSink())
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl._bronze_entity_dir", lambda: str(tmp_path / "rfea_ranking"))
+    monkeypatch.setitem(rfea_etl.config.paths, "bronze", str(tmp_path))
+    monkeypatch.setitem(rfea_etl.config.pipeline_config, "rfea_ranking", {"reuse_filters": True})
+
+    flow._ingest(mode="season", seasons=["2025"])
+    flow._ingest(mode="season", seasons=["2025"], reuse_filters=False)
+
+    assert captured[0]["reuse_filters"] is True
+    assert captured[1]["reuse_filters"] is False
+
+
+def test_ingest_flushes_page_success_callback_without_duplicate_final_write(monkeypatch, tmp_path: Path):
+    flow = RfeaRankingFlow()
+    writes = []
+
+    class FakeConnector:
+        def run(self, *args, **kwargs):
+            kwargs["page_success_callback"](
+                rows=[{"athlete_id": "A1", "page_number": 1}],
+                filters_by_season={"2025": [{"scope_type": "ranking", "season": "2025", "event": "60ml"}]},
+                scope_ingest_status={"scope-1": {"status": "valid", "last_page_succeeded": 1}},
+                run_status={"last_success_scope_key": "scope-1", "last_success_page": 1, "stopped_on_ban": False, "stop_reason": ""},
+            )
+            return []
+
+        def get_failures(self):
+            return []
+
+        def get_run_status(self):
+            return {"last_success_scope_key": "scope-1", "last_success_page": 1, "stopped_on_ban": False, "stop_reason": ""}
+
+        def get_filters_by_season(self):
+            return {"2025": [{"scope_type": "ranking", "season": "2025", "event": "60ml"}]}
+
+        def get_scope_ingest_status(self):
+            return {"scope-1": {"status": "valid", "last_page_succeeded": 1}}
+
+    class FakeSink:
+        def run(self, records, dest, partitions=None):
+            writes.append((records, dest, partitions))
+            return str(dest)
+
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.RfeaRankingConnector", lambda: FakeConnector())
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.JSONSink", lambda: FakeSink())
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl._bronze_entity_dir", lambda: str(tmp_path / "rfea_ranking"))
+    monkeypatch.setitem(rfea_etl.config.paths, "bronze", str(tmp_path))
+
+    flow._ingest(mode="season", seasons=["2025"])
+
+    bronze_writes = [write for write in writes if "rfea_ranking" in write[1] and "failures" not in write[1]]
+    assert len(bronze_writes) == 1
+    assert bronze_writes[0][0] == [{"athlete_id": "A1", "page_number": 1}]
+
+
+def test_ingest_persists_deduplicated_athlete_base(monkeypatch, tmp_path: Path):
+    flow = RfeaRankingFlow()
+
+    records = [
+        {"athlete_id": "A1", "athlete_name": "Runner One", "event_name": "60m"},
+        {"athlete_id": "A1", "athlete_name": "Runner One", "event_name": "200m"},
+        {"athlete_id": "A2", "athlete_name": "Runner Two", "event_name": "400m"},
+    ]
+
+    class FakeConnector:
+        def run(self, *args, **kwargs):
+            return records
+
+        def get_failures(self):
+            return []
+
+        def get_run_status(self):
+            return {"last_success_scope_key": "scope-2", "last_success_page": 1, "stopped_on_ban": False, "stop_reason": ""}
+
+        def get_filters_by_season(self):
+            return {}
+
+        def get_scope_ingest_status(self):
+            return {}
+
+    class FakeSink:
+        def run(self, records, dest, partitions=None):
+            return str(dest)
+
+    bronze_dir = tmp_path / "rfea_ranking"
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.RfeaRankingConnector", lambda: FakeConnector())
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.JSONSink", lambda: FakeSink())
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl._bronze_entity_dir", lambda: str(bronze_dir))
+    monkeypatch.setitem(rfea_etl.config.paths, "bronze", str(tmp_path))
+
+    flow._ingest(mode="season", seasons=["2025"])
+
+    athlete_base = json.loads((bronze_dir / "athlete_base" / "latest.json").read_text(encoding="utf-8"))
+    assert athlete_base == [
+        {"athlete_id": "A1", "athlete_name": "Runner One"},
+        {"athlete_id": "A2", "athlete_name": "Runner Two"},
+    ]
+
+
+def test_silver_handles_bronze_rows_without_optional_columns(monkeypatch):
+    flow = RfeaRankingFlow()
+    spark = config.get_spark()
+    bronze_df = spark.createDataFrame(
+        [
+            {
+                "CIUDAD": "Madrid",
+                "CLUB": "Club A",
+                "F.N.": "2000-01-01",
+                "FECHA": "2025-01-10",
+                "FED.": "RFEA",
+                "MARCA": "6.60",
+                "PAÍS": "ESP",
+                "POS.": "1",
+                "VIENTO": "+0.1",
+                "athlete_name": "Runner One",
+                "event_name": "60m",
+                "source_url": "https://example.test",
+                "page_number": 1,
+                "filters": "{}",
+                "fetched_at": "2026-05-06T00:00:00",
+                "scope_key": "scope-1",
+                "row_hash": "hash-1",
+            }
+        ]
+    )
+
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.JsonConnector.run", lambda *args, **kwargs: bronze_df)
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.DeltaSink.run", lambda *args, **kwargs: "silver.rfea_ranking")
+
+    result = flow._silver()
+    row = result.collect()[0]
+
+    assert "reaction_time" in result.columns
+    assert "championship" in result.columns
+    assert row["reaction_time"] is None
+    assert row["championship"] is None
