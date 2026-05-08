@@ -40,7 +40,11 @@ def _website_data_dir() -> Path:
 
 
 def _find_flat_export_file(base_path: str, output_name: str) -> Optional[str]:
-    flat_path = Path(base_path) / output_name
+    flat_base_path = Path(base_path)
+    if not flat_base_path.is_absolute():
+        flat_base_path = _project_root() / flat_base_path
+
+    flat_path = flat_base_path / output_name
     if flat_path.is_file():
         return str(flat_path)
     return None

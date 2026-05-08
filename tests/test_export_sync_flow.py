@@ -1,5 +1,7 @@
 """Tests for export sync flow."""
 
+from pathlib import Path
+
 import pytest
 
 from src.orchestration.flows.export_sync import etl as export_sync
@@ -136,6 +138,34 @@ class TestExportSyncFlowRun:
         monkeypatch.chdir(off_root)
         monkeypatch.setattr(export_sync, "_project_root", lambda: repo_root)
         self._set_exports_config(monkeypatch, profile_dir)
+        monkeypatch.setattr(export_sync, "SYNC_MAPPING", {("athletes", "athletes.json"): "athletes.json"})
+
+        flow = ExportSyncFlow()
+        results = flow.run(profile="sample")
+
+        assert results["athletes"] == str(repo_root / "website" / "data" / "athletes.json")
+        assert (repo_root / "website" / "data" / "athletes.json").exists()
+        assert not (off_root / "website" / "data" / "athletes.json").exists()
+
+    def test_run_resolves_relative_export_dir_from_project_root(self, tmp_path, monkeypatch):
+        repo_root = tmp_path / "repo"
+        profile_dir = repo_root / "data" / "export" / "sample"
+        profile_dir.mkdir(parents=True)
+        self._seed_exports(profile_dir, ["athletes.json"])
+
+        off_root = tmp_path / "other_cwd"
+        off_root.mkdir()
+        monkeypatch.chdir(off_root)
+        monkeypatch.setattr(export_sync, "_project_root", lambda: repo_root)
+        monkeypatch.setattr(
+            export_sync.config,
+            "_pipeline_config",
+            {
+                "export_profile": "sample",
+                "exports": {"sample": str(Path("data") / "export" / "sample")},
+                "paths": {},
+            },
+        )
         monkeypatch.setattr(export_sync, "SYNC_MAPPING", {("athletes", "athletes.json"): "athletes.json"})
 
         flow = ExportSyncFlow()
