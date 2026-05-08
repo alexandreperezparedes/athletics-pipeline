@@ -28,7 +28,10 @@ def test_adr_export_skips_unmapped_collections_and_summarizes(monkeypatch, tmp_p
 
     monkeypatch.setattr(flow, "task_silver", lambda collection, date: fake_df)
     monkeypatch.setattr(flow, "task_gold", lambda source, collection: fake_df)
-    monkeypatch.setattr("src.orchestration.flows.adr.etl.JSONSink.run", lambda self, df, dest, partitions=None: exported_paths.append(dest))
+    monkeypatch.setattr(
+        "src.orchestration.flows.adr.etl.JSONSink.run",
+        lambda self, df, dest, partitions=None, **kwargs: exported_paths.append(dest),
+    )
     monkeypatch.setattr("src.orchestration.flows.adr.etl.logger.info", lambda message: messages.append(message))
 
     flow.run(collections=["encoder_sessions", "progress"], layers=["silver", "gold"], export=True)
