@@ -1,6 +1,15 @@
 """RFEA ranking - step definitions per layer."""
 
-from ....etl.steps import CastSpec, CastStep, DerivedSpec, DeriveStep, DropStep, LookupStep, RenameStep, SelectStep
+from ....etl.steps import (
+    CastSpec,
+    CastStep,
+    DerivedSpec,
+    DeriveStep,
+    DropStep,
+    LookupStep,
+    RenameStep,
+    SelectStep,
+)
 
 
 RFEA_SOURCE_TO_ENGLISH: dict[str, str] = {
@@ -25,9 +34,20 @@ RFEA_RANKING_STEPS: dict = {
             RenameStep(RFEA_SOURCE_TO_ENGLISH),
             DeriveStep(
                 [
+                    DerivedSpec(
+                        "birth_date",
+                        "coalesce(to_date(birth_date, 'dd/MM/yyyy'), to_date(birth_date, 'yyyy-MM-dd'))",
+                    ),
+                    DerivedSpec(
+                        "event_date",
+                        "coalesce(to_date(event_date, 'dd/MM/yyyy'), to_date(event_date, 'yyyy-MM-dd'))",
+                    ),
                     DerivedSpec("rfea_athlete_id", "athlete_id"),
                     DerivedSpec("event_key", "filters_payload.event"),
-                    DerivedSpec("event_name", "coalesce(nullif(event_name, ''), filters_payload.event_label)"),
+                    DerivedSpec(
+                        "event_name",
+                        "coalesce(nullif(event_name, ''), filters_payload.event_label)",
+                    ),
                     DerivedSpec("event_variant", "filters_payload.event_variant"),
                     DerivedSpec("season", "filters_payload.season"),
                     DerivedSpec("style_code", "filters_payload.style"),
@@ -57,8 +77,6 @@ RFEA_RANKING_STEPS: dict = {
                 [
                     CastSpec("page_number", "int"),
                     CastSpec("position", "int"),
-                    CastSpec("event_date", "date"),
-                    CastSpec("birth_date", "date"),
                 ]
             ),
             DropStep(["athlete_id"]),
@@ -126,7 +144,7 @@ RFEA_RANKING_STEPS: dict = {
                     "city",
                     "event_date",
                 ]
-            )
+            ),
         ],
     }
 }

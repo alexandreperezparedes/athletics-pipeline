@@ -134,9 +134,15 @@ class RfeaRankingFlow(BaseFlow):
             resume_scope_key = str(checkpoint.get("last_success_scope_key") or "")
             resume_page = int(checkpoint.get("last_success_page") or 0)
             if resume_scope_key:
-                logger.info("[rfea_ranking] resume checkpoint loaded scope={} page={}", resume_scope_key, resume_page)
+                logger.info(
+                    "[rfea_ranking] resume checkpoint loaded scope={} page={}",
+                    resume_scope_key,
+                    resume_page,
+                )
             else:
-                logger.info("[rfea_ranking] resume requested but no checkpoint found, starting fresh")
+                logger.info(
+                    "[rfea_ranking] resume requested but no checkpoint found, starting fresh"
+                )
 
         connector = RfeaRankingConnector()
         now = datetime.now()
@@ -191,14 +197,22 @@ class RfeaRankingFlow(BaseFlow):
         logger.info("[rfea_ranking] bronze write done path={} records={}", path, len(records))
         failures = connector.get_failures()
         if failures:
-            failures_dest = os.path.join(config.paths["bronze"], "rfea_ranking_failures", f"{stamp}.json")
+            failures_dest = os.path.join(
+                config.paths["bronze"], "rfea_ranking_failures", f"{stamp}.json"
+            )
             JSONSink().run(failures, failures_dest, partitions={"partition": date_key})
-            logger.warning(f"[rfea_ranking] bronze failures tracked: {len(failures)} path={failures_dest}")
+            logger.warning(
+                f"[rfea_ranking] bronze failures tracked: {len(failures)} path={failures_dest}"
+            )
         final_filters_by_season = (
-            connector.get_filters_by_season() if hasattr(connector, "get_filters_by_season") else filters_by_season
+            connector.get_filters_by_season()
+            if hasattr(connector, "get_filters_by_season")
+            else filters_by_season
         )
         final_scope_ingest_status = (
-            connector.get_scope_ingest_status() if hasattr(connector, "get_scope_ingest_status") else scope_ingest_status
+            connector.get_scope_ingest_status()
+            if hasattr(connector, "get_scope_ingest_status")
+            else scope_ingest_status
         )
         self._save_json_artifact(_filters_by_season_path(), final_filters_by_season)
         self._save_json_artifact(_filters_ingest_status_path(), final_scope_ingest_status)
@@ -239,7 +253,9 @@ class RfeaRankingFlow(BaseFlow):
     def _new_athlete_base_index() -> Dict[str, Dict[str, str]]:
         return {}
 
-    def _track_athlete_base(self, athlete_base: Dict[str, Dict[str, str]], rows: List[Dict[str, Any]]) -> None:
+    def _track_athlete_base(
+        self, athlete_base: Dict[str, Dict[str, str]], rows: List[Dict[str, Any]]
+    ) -> None:
         for row in rows:
             athlete_id = str(row.get("athlete_id") or "").strip()
             athlete_name = str(row.get("athlete_name") or row.get("ATLETA") or "").strip()
@@ -287,7 +303,9 @@ class RfeaRankingFlow(BaseFlow):
         df = df.withColumn("filters_payload", sf.from_json("filters", FILTERS_SCHEMA))
         for step in RFEA_RANKING_STEPS["rfea_ranking"]["silver"]:
             df = step.run(df, "rfea_ranking")
-        df = df.dropDuplicates(["row_hash"]).withColumn("_updated_at", sf.lit(datetime.now().isoformat()))
+        df = df.dropDuplicates(["row_hash"]).withColumn(
+            "_updated_at", sf.lit(datetime.now().isoformat())
+        )
         DeltaSink().run(df, table="silver.rfea_ranking", mode="overwrite")
         return df
 
@@ -337,11 +355,15 @@ class RfeaRankingFlow(BaseFlow):
         if "silver" in _layers:
             silver_df = self.task_silver(date)
         if "gold" in _layers:
-            source = silver_df if silver_df is not None else config.get_spark().table("silver.rfea_ranking")
+            source = (
+                silver_df
+                if silver_df is not None
+                else config.get_spark().table("silver.rfea_ranking")
+            )
             gold_df = self.task_gold(source)
         if export and gold_df is not None and not gold_df.isEmpty():
             dest = self.resolve_export_destination("rfea_ranking.json")
-            JSONSink().run(gold_df, dest, partitions=None)
+            JSONSink().run(gold_df, dest, partitions=None, format="json")
 
         return {"bronze": bronze_path, "silver": silver_df, "gold": gold_df}
 
@@ -356,10 +378,34 @@ class RfeaRankingFlow(BaseFlow):
             default="ranking",
             help="ranking=deterministic scope crawl, autocomplete=manual name-seeded crawl",
         )
-        p.add_argument("--search-term", dest="search_terms", nargs="+", default=None, help="Used only with --discovery-mode autocomplete")
-        p.add_argument("--max-athletes", dest="max_athletes", type=int, default=5000, help="Autocomplete mode cap for discovered athlete IDs")
-        p.add_argument("--max-pages", dest="max_pages", type=int, default=100, help="Safety cap for requested pages across a scope run")
-        p.add_argument("--page-size", dest="page_size", type=int, default=4000, help="Ranking rows requested per scope page")
+        p.add_argument(
+            "--search-term",
+            dest="search_terms",
+            nargs="+",
+            default=None,
+            help="Used only with --discovery-mode autocomplete",
+        )
+        p.add_argument(
+            "--max-athletes",
+            dest="max_athletes",
+            type=int,
+            default=5000,
+            help="Autocomplete mode cap for discovered athlete IDs",
+        )
+        p.add_argument(
+            "--max-pages",
+            dest="max_pages",
+            type=int,
+            default=100,
+            help="Safety cap for requested pages across a scope run",
+        )
+        p.add_argument(
+            "--page-size",
+            dest="page_size",
+            type=int,
+            default=4000,
+            help="Ranking rows requested per scope page",
+        )
         p.add_argument(
             "--max-pages-per-scope",
             dest="max_pages_per_scope",

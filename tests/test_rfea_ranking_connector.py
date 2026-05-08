@@ -80,7 +80,9 @@ def test_build_ranking_scope_endpoint():
         page=1,
         count=4000,
     )
-    assert endpoint.endswith("/ranking/2025/absoluto/false/false/false/false/60ml/0/0/4000/1/false/false/false")
+    assert endpoint.endswith(
+        "/ranking/2025/absoluto/false/false/false/false/60ml/0/0/4000/1/false/false/false"
+    )
 
 
 def test_preserve_non_whitelisted_headers():
@@ -223,7 +225,9 @@ def test_event_variant(monkeypatch):
         def text(self) -> str:
             return ""
 
-    monkeypatch.setattr("src.connectors.sources.rfea_ranking.requests.get", lambda *args, **kwargs: FakeResponse())
+    monkeypatch.setattr(
+        "src.connectors.sources.rfea_ranking.requests.get", lambda *args, **kwargs: FakeResponse()
+    )
     connector = RfeaRankingConnector()
 
     combos = connector._discover_filter_combinations(
@@ -236,6 +240,58 @@ def test_event_variant(monkeypatch):
     assert combos[0]["event"] == "a1v7Q000000twiaQAA"
     assert combos[0]["event_variant"] == "1"
     assert "short" not in combos[0]
+
+
+def test_run_respects_max_pages_per_scope(monkeypatch):
+    connector = RfeaRankingConnector()
+    requested_pages = []
+
+    monkeypatch.setattr(
+        connector,
+        "_discover_filter_space",
+        lambda **kwargs: [{"scope_type": "ranking", "season": "2025", "event": "60ml"}],
+    )
+    monkeypatch.setattr(
+        connector, "_extract_rows_from_response", lambda payload: [{"athlete_id": "A1"}]
+    )
+
+    def fake_fetch_scope_page(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+        requested_pages.append(kwargs["page"])
+        return {"rows": [{"athlete_id": "A1"}]}
+
+    monkeypatch.setattr(connector, "_fetch_scope_page", fake_fetch_scope_page)
+
+    rows = connector.run(
+        mode="season",
+        seasons=["2025"],
+        discovery_mode="ranking",
+        max_pages=10,
+        max_pages_per_scope=2,
+    )
+
+    assert requested_pages == [1, 2]
+    assert len(rows) == 2
+
+
+def test_row_hash_ignores_fetched_at():
+    connector = RfeaRankingConnector()
+
+    first = connector._normalize_row_payload(
+        row={"ATLETA": "Runner One", "MARCA": "6.60"},
+        source_url="https://example.test/one",
+        page_number=1,
+        filters={"season": "2025"},
+        scope_key="scope-1",
+    )
+    second = connector._normalize_row_payload(
+        row={"ATLETA": "Runner One", "MARCA": "6.60"},
+        source_url="https://example.test/one",
+        page_number=1,
+        filters={"season": "2025"},
+        scope_key="scope-1",
+    )
+
+    assert first["row_hash"] == second["row_hash"]
 
 
 def test_discover_filter_combinations_uses_backend_type_keys(monkeypatch):
@@ -494,7 +550,9 @@ def test_request_with_retries_records_failure(monkeypatch):
     monkeypatch.setattr("src.connectors.sources.rfea_ranking.requests.get", fake_get)
     monkeypatch.setattr("src.connectors.sources.rfea_ranking.time.sleep", lambda *_: None)
 
-    connector = RfeaRankingConnector(retry_max_attempts=3, retry_base_seconds=1, retry_max_seconds=360)
+    connector = RfeaRankingConnector(
+        retry_max_attempts=3, retry_base_seconds=1, retry_max_seconds=360
+    )
     response = connector._request_with_retries(
         "https://atletismorfea.es/ranking/2025/test",
         context={"stage": "fetch_page", "page": 1},
@@ -563,7 +621,11 @@ def test_run_fetches_distinct_discovered_ranking_scopes(monkeypatch):
 
     def fake_fetch_scope_page(source, filters, page, page_size):
         seen_events.append(filters["event"])
-        return "<table class='tabla_ranking'><th>MARCA</th><tr><td>6.60</td><td><a href='/ranking/atleta?atleta=A1'>A1</a></td></tr></table>" if page == 1 else ""
+        return (
+            "<table class='tabla_ranking'><th>MARCA</th><tr><td>6.60</td><td><a href='/ranking/atleta?atleta=A1'>A1</a></td></tr></table>"
+            if page == 1
+            else ""
+        )
 
     monkeypatch.setattr(connector, "_fetch_scope_page", fake_fetch_scope_page)
 
@@ -602,7 +664,9 @@ def test_request_with_retries_logs_attempts_and_backoff(monkeypatch):
         lambda message, *args: warning_logs.append(str(message).format(*args)),
     )
 
-    connector = RfeaRankingConnector(retry_max_attempts=3, retry_base_seconds=1, retry_max_seconds=360)
+    connector = RfeaRankingConnector(
+        retry_max_attempts=3, retry_base_seconds=1, retry_max_seconds=360
+    )
     response = connector._request_with_retries(
         "https://atletismorfea.es/ranking/2025/test",
         context={"stage": "fetch_page", "page": 1, "season": "2025", "event": "60"},
@@ -622,10 +686,66 @@ def test_run_stops_after_three_distinct_403_targets(monkeypatch):
         connector,
         "_discover_filter_space",
         lambda **kwargs: [
-            {"scope_type": "ranking", "season": "2025", "event": "a", "cat": "145", "master": "0", "wind": "false", "all": "false", "foreign": "1", "fed": "0", "club": "0", "short": "0", "circuito": "false", "crono": "false"},
-            {"scope_type": "ranking", "season": "2025", "event": "b", "cat": "145", "master": "0", "wind": "false", "all": "false", "foreign": "1", "fed": "0", "club": "0", "short": "0", "circuito": "false", "crono": "false"},
-            {"scope_type": "ranking", "season": "2025", "event": "c", "cat": "145", "master": "0", "wind": "false", "all": "false", "foreign": "1", "fed": "0", "club": "0", "short": "0", "circuito": "false", "crono": "false"},
-            {"scope_type": "ranking", "season": "2025", "event": "d", "cat": "145", "master": "0", "wind": "false", "all": "false", "foreign": "1", "fed": "0", "club": "0", "short": "0", "circuito": "false", "crono": "false"},
+            {
+                "scope_type": "ranking",
+                "season": "2025",
+                "event": "a",
+                "cat": "145",
+                "master": "0",
+                "wind": "false",
+                "all": "false",
+                "foreign": "1",
+                "fed": "0",
+                "club": "0",
+                "short": "0",
+                "circuito": "false",
+                "crono": "false",
+            },
+            {
+                "scope_type": "ranking",
+                "season": "2025",
+                "event": "b",
+                "cat": "145",
+                "master": "0",
+                "wind": "false",
+                "all": "false",
+                "foreign": "1",
+                "fed": "0",
+                "club": "0",
+                "short": "0",
+                "circuito": "false",
+                "crono": "false",
+            },
+            {
+                "scope_type": "ranking",
+                "season": "2025",
+                "event": "c",
+                "cat": "145",
+                "master": "0",
+                "wind": "false",
+                "all": "false",
+                "foreign": "1",
+                "fed": "0",
+                "club": "0",
+                "short": "0",
+                "circuito": "false",
+                "crono": "false",
+            },
+            {
+                "scope_type": "ranking",
+                "season": "2025",
+                "event": "d",
+                "cat": "145",
+                "master": "0",
+                "wind": "false",
+                "all": "false",
+                "foreign": "1",
+                "fed": "0",
+                "club": "0",
+                "short": "0",
+                "circuito": "false",
+                "crono": "false",
+            },
         ],
     )
 
@@ -638,7 +758,10 @@ def test_run_stops_after_three_distinct_403_targets(monkeypatch):
         def text(self) -> str:
             return self._body
 
-    monkeypatch.setattr("src.connectors.sources.rfea_ranking.requests.get", lambda *args, **kwargs: FakeResponse(403, "blocked"))
+    monkeypatch.setattr(
+        "src.connectors.sources.rfea_ranking.requests.get",
+        lambda *args, **kwargs: FakeResponse(403, "blocked"),
+    )
     monkeypatch.setattr("src.connectors.sources.rfea_ranking.time.sleep", lambda *_: None)
 
     rows = connector.run(mode="season", seasons=["2025"], discovery_mode="ranking", max_pages=1)
@@ -662,7 +785,10 @@ def test_run_counts_repeated_403_pages_in_same_scope_as_one_blocked_target(monke
         def text(self) -> str:
             return self._body
 
-    monkeypatch.setattr("src.connectors.sources.rfea_ranking.requests.get", lambda *args, **kwargs: FakeResponse(403, "blocked"))
+    monkeypatch.setattr(
+        "src.connectors.sources.rfea_ranking.requests.get",
+        lambda *args, **kwargs: FakeResponse(403, "blocked"),
+    )
     monkeypatch.setattr("src.connectors.sources.rfea_ranking.time.sleep", lambda *_: None)
 
     rows = connector.run(mode="season", seasons=["2025"], discovery_mode="ranking", max_pages=3)
@@ -676,8 +802,36 @@ def test_run_resumes_after_checkpoint_scope_page(monkeypatch):
     connector = RfeaRankingConnector()
 
     scopes = [
-        {"scope_type": "ranking", "season": "2025", "event": "a", "cat": "145", "master": "0", "wind": "false", "all": "false", "foreign": "1", "fed": "0", "club": "0", "short": "0", "circuito": "false", "crono": "false"},
-        {"scope_type": "ranking", "season": "2025", "event": "b", "cat": "145", "master": "0", "wind": "false", "all": "false", "foreign": "1", "fed": "0", "club": "0", "short": "0", "circuito": "false", "crono": "false"},
+        {
+            "scope_type": "ranking",
+            "season": "2025",
+            "event": "a",
+            "cat": "145",
+            "master": "0",
+            "wind": "false",
+            "all": "false",
+            "foreign": "1",
+            "fed": "0",
+            "club": "0",
+            "short": "0",
+            "circuito": "false",
+            "crono": "false",
+        },
+        {
+            "scope_type": "ranking",
+            "season": "2025",
+            "event": "b",
+            "cat": "145",
+            "master": "0",
+            "wind": "false",
+            "all": "false",
+            "foreign": "1",
+            "fed": "0",
+            "club": "0",
+            "short": "0",
+            "circuito": "false",
+            "crono": "false",
+        },
     ]
     monkeypatch.setattr(connector, "_discover_filter_space", lambda **kwargs: scopes)
 
@@ -731,7 +885,9 @@ def test_run_reuses_cached_filters_for_current_season_when_override_enabled(monk
     assert calls["discover"] == 0
 
 
-def test_run_ranking_mode_does_not_duplicate_page_requests_between_scope_validation_and_ingest(monkeypatch):
+def test_run_ranking_mode_does_not_duplicate_page_requests_between_scope_validation_and_ingest(
+    monkeypatch,
+):
     class FakeResponse:
         def __init__(self, payload: Any) -> None:
             self._payload = payload
