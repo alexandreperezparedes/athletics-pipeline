@@ -174,7 +174,7 @@ from ...core.base_flow import Dependant  # noqa: E402
 AthletesFlow.dependants = [
     Dependant(AthletesFlow._sprint_trials_factory, triggered_by_layer="silver", layers_to_run=["gold"]),
     Dependant(AthletesFlow._adr_factory,           triggered_by_layer="silver", layers_to_run=["gold"]),
-    Dependant(AthletesFlow._rfea_ranking_factory,  triggered_by_layer="silver", layers_to_run=["silver", "gold"]),
+    Dependant(AthletesFlow._rfea_ranking_factory,  triggered_by_layer="silver", layers_to_run=["gold"]),
 ]
 
 

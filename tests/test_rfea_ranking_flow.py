@@ -12,8 +12,8 @@ from src.orchestration.flows.rfea_ranking.queries import RFEA_RANKING_STEPS
 from src.utils.config import config
 
 
-def _patch_athletes_lookup_target(monkeypatch, target: str = "test_athletes_lookup") -> str:
-    lookup_step = next(step for step in RFEA_RANKING_STEPS["rfea_ranking"]["silver"] if isinstance(step, LookupStep))
+def _patch_athletes_lookup_target(monkeypatch, layer: str = "gold", target: str = "test_athletes_lookup") -> str:
+    lookup_step = next(step for step in RFEA_RANKING_STEPS["rfea_ranking"][layer] if isinstance(step, LookupStep))
     monkeypatch.setattr(lookup_step, "_target", target)
     return target
 
@@ -471,11 +471,6 @@ def test_state_artifact_paths_resolve_under_rfea_ranking_state(monkeypatch, tmp_
 def test_silver_handles_bronze_rows_without_optional_columns(monkeypatch):
     flow = RfeaRankingFlow()
     spark = config.get_spark()
-    lookup_target = _patch_athletes_lookup_target(monkeypatch)
-    spark.sql(
-        f"CREATE OR REPLACE TEMP VIEW {lookup_target} AS "
-        "SELECT CAST(NULL AS INT) AS athlete_id, CAST(NULL AS STRING) AS alias_normalized WHERE 1 = 0"
-    )
     bronze_df = spark.createDataFrame(
         [
             {
@@ -503,26 +498,27 @@ def test_silver_handles_bronze_rows_without_optional_columns(monkeypatch):
     monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.JsonConnector.run", lambda *args, **kwargs: bronze_df)
     monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.DeltaSink.run", lambda *args, **kwargs: "silver.rfea_ranking")
 
-    try:
-        result = flow._silver()
-        row = result.collect()[0]
+    result = flow._silver()
+    row = result.collect()[0]
 
-        assert "reaction_time" in result.columns
-        assert "championship" in result.columns
-        assert row["athlete_id"] is None
-        assert row["reaction_time"] is None
-        assert row["championship"] is None
-    finally:
-        spark.sql(f"DROP VIEW IF EXISTS {lookup_target}")
+    assert "reaction_time" in result.columns
+    assert "championship" in result.columns
+    assert "athlete_id" not in result.columns
+    assert row["reaction_time"] is None
+    assert row["championship"] is None
 
 
 def test_gold_keeps_canonical_athlete_id_and_nulls(monkeypatch):
     flow = RfeaRankingFlow()
     spark = config.get_spark()
+    lookup_target = _patch_athletes_lookup_target(monkeypatch)
+    spark.sql(
+        f"CREATE OR REPLACE TEMP VIEW {lookup_target} AS "
+        "SELECT 101 AS athlete_id, 'runner one' AS alias_normalized"
+    )
     silver_df = spark.createDataFrame(
         [
             {
-                "athlete_id": 101,
                 "athlete_name": "Runner One",
                 "event_name": "60m",
                 "performance_mark": "6.60",
@@ -538,7 +534,6 @@ def test_gold_keeps_canonical_athlete_id_and_nulls(monkeypatch):
                 "event_date": None,
             },
             {
-                "athlete_id": None,
                 "athlete_name": "Runner Two",
                 "event_name": "200m",
                 "performance_mark": "21.50",
@@ -556,7 +551,6 @@ def test_gold_keeps_canonical_athlete_id_and_nulls(monkeypatch):
         ],
         schema=StructType(
             [
-                StructField("athlete_id", IntegerType(), True),
                 StructField("athlete_name", StringType(), True),
                 StructField("event_name", StringType(), True),
                 StructField("performance_mark", StringType(), True),
@@ -583,18 +577,19 @@ def test_gold_keeps_canonical_athlete_id_and_nulls(monkeypatch):
 
     monkeypatch.setattr(DeltaSink, "run", fake_run)
 
-    flow._gold(silver_df)
+    try:
+        flow._gold(silver_df)
 
-    assert captured["table"] == "gold.rfea_ranking"
-    assert captured["rows"][0]["athlete_id"] == 101
-    assert captured["rows"][1]["athlete_id"] is None
+        assert captured["table"] == "gold.rfea_ranking"
+        assert captured["rows"][0]["athlete_id"] == 101
+        assert captured["rows"][1]["athlete_id"] is None
+    finally:
+        spark.sql(f"DROP VIEW IF EXISTS {lookup_target}")
 
 
 def test_silver_derives_dimensions_from_filters_only_bronze_rows(monkeypatch):
     flow = RfeaRankingFlow()
     spark = config.get_spark()
-    lookup_target = _patch_athletes_lookup_target(monkeypatch)
-    spark.sql(f"CREATE OR REPLACE TEMP VIEW {lookup_target} AS SELECT 101 AS athlete_id, 'runner one' AS alias_normalized")
     bronze_df = spark.createDataFrame(
         [
             {
@@ -660,36 +655,31 @@ def test_silver_derives_dimensions_from_filters_only_bronze_rows(monkeypatch):
     monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.JsonConnector.run", lambda *args, **kwargs: bronze_df)
     monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.DeltaSink.run", lambda *args, **kwargs: "silver.rfea_ranking")
 
-    try:
-        result = flow._silver()
-        row = result.collect()[0]
+    result = flow._silver()
+    row = result.collect()[0]
 
-        assert row["rfea_athlete_id"] == "0017Q00000dKWMvQAO"
-        assert row["athlete_id"] == 101
-        assert row["athlete_name"] == "Runner One"
-        assert row["event_key"] == "a1v7Q000000twnyQAA"
-        assert row["event_name"] == "10.000m marcha"
-        assert row["season"] == "2025"
-        assert row["event_variant"] == "0"
-        assert row["style_code"] == "AL"
-        assert row["style_name"] == "Pista"
-        assert row["category_key"] == "145"
-        assert row["category_name"] == "Absoluta"
-        assert row["gender_key"] == "2"
-        assert row["gender_name"] == "Femenino"
-        assert row["sector_key"] == "11"
-        assert row["sector_name"] == "Marcha"
-        assert row["club"] == "Diputación Valencia C.A."
-        assert row["main_category"] == "pista"
-    finally:
-        spark.sql(f"DROP VIEW IF EXISTS {lookup_target}")
+    assert row["rfea_athlete_id"] == "0017Q00000dKWMvQAO"
+    assert "athlete_id" not in result.columns
+    assert row["athlete_name"] == "Runner One"
+    assert row["event_key"] == "a1v7Q000000twnyQAA"
+    assert row["event_name"] == "10.000m marcha"
+    assert row["season"] == "2025"
+    assert row["event_variant"] == "0"
+    assert row["style_code"] == "AL"
+    assert row["style_name"] == "Pista"
+    assert row["category_key"] == "145"
+    assert row["category_name"] == "Absoluta"
+    assert row["gender_key"] == "2"
+    assert row["gender_name"] == "Femenino"
+    assert row["sector_key"] == "11"
+    assert row["sector_name"] == "Marcha"
+    assert row["club"] == "Diputación Valencia C.A."
+    assert row["main_category"] == "pista"
 
 
-def test_silver_keeps_unmatched_rows_with_null_canonical_athlete_id(monkeypatch):
+def test_silver_keeps_rows_without_canonical_athlete_lookup(monkeypatch):
     flow = RfeaRankingFlow()
     spark = config.get_spark()
-    lookup_target = _patch_athletes_lookup_target(monkeypatch)
-    spark.sql(f"CREATE OR REPLACE TEMP VIEW {lookup_target} AS SELECT 101 AS athlete_id, 'someone else' AS alias_normalized")
     bronze_df = spark.createDataFrame(
         [
             {
@@ -726,15 +716,12 @@ def test_silver_keeps_unmatched_rows_with_null_canonical_athlete_id(monkeypatch)
     monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.JsonConnector.run", lambda *args, **kwargs: bronze_df)
     monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.DeltaSink.run", lambda *args, **kwargs: "silver.rfea_ranking")
 
-    try:
-        result = flow._silver()
-        row = result.collect()[0]
+    result = flow._silver()
+    row = result.collect()[0]
 
-        assert row["rfea_athlete_id"] == "RFEA-9"
-        assert row["athlete_id"] is None
-        assert row["athlete_name"] == "Unknown Runner"
-        assert row["event_key"] == "evt-9"
-        assert row["event_name"] == "60m flat"
-        assert row["season"] == "2025"
-    finally:
-        spark.sql(f"DROP VIEW IF EXISTS {lookup_target}")
+    assert row["rfea_athlete_id"] == "RFEA-9"
+    assert "athlete_id" not in result.columns
+    assert row["athlete_name"] == "Unknown Runner"
+    assert row["event_key"] == "evt-9"
+    assert row["event_name"] == "60m flat"
+    assert row["season"] == "2025"

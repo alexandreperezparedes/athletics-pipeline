@@ -105,7 +105,6 @@ SILVER_TABLES: dict[str, str] = {
     """,
     "silver.rfea_ranking": """
         rfea_athlete_id   STRING,
-        athlete_id        INT,
         athlete_name      STRING,
         event_key         STRING,
         event_name        STRING,

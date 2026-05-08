@@ -62,18 +62,9 @@ RFEA_RANKING_STEPS: dict = {
                 ]
             ),
             DropStep(["athlete_id"]),
-            LookupStep(
-                target="silver.athletes",
-                left_on="athlete_name",
-                right_on="alias_normalized",
-                attach=["athlete_id"],
-                on_miss="warn",
-                drop_left=False,
-            ),
             SelectStep(
                 [
                     "rfea_athlete_id",
-                    "athlete_id",
                     "athlete_name",
                     "event_key",
                     "event_name",
@@ -110,6 +101,14 @@ RFEA_RANKING_STEPS: dict = {
             ),
         ],
         "gold": [
+            LookupStep(
+                target="silver.athletes",
+                left_on="athlete_name",
+                right_on="alias_normalized",
+                attach=["athlete_id"],
+                on_miss="warn",
+                drop_left=False,
+            ),
             SelectStep(
                 [
                     "athlete_id",
