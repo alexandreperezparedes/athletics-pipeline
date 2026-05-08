@@ -69,6 +69,18 @@ MANUAL_CHANGES: list[ManualChange] = [
         "params": {"old": "row_count", "new": "byte_size"},
     },
     {
+        "id": "silver_adr_progress_set_tblproperties_column_mapping_v01",
+        "table": "silver.adr_progress",
+        "op": "set_tblproperties",
+        "params": {
+            "properties": {
+                "delta.columnMapping.mode": "name",
+                "delta.minReaderVersion": "2",
+                "delta.minWriterVersion": "5",
+            }
+        },
+    },
+    {
         "id": "silver_adr_progress_rename_evolucion1rm_to_progression_1rm_text_v01",
         "table": "silver.adr_progress",
         "op": "rename_column",
@@ -134,6 +146,17 @@ def _parse_contract_meta(columns_ddl: str) -> dict[str, ColumnMeta]:
             nullable = False
         meta[col_name] = {"type": col_type, "nullable": nullable}
     return meta
+
+
+def _pending_rename_targets(table: str) -> set[str]:
+    targets: set[str] = set()
+    for change in MANUAL_CHANGES:
+        if change.get("table") != table or change.get("op") != "rename_column":
+            continue
+        new_name = str(change.get("params", {}).get("new", "")).strip()
+        if new_name:
+            targets.add(new_name)
+    return targets
 
 
 def _live_column_meta(table: str) -> dict[str, ColumnMeta]:
@@ -276,7 +299,12 @@ def _auto_add_missing_columns(table: str, columns_ddl: str, dry_run: bool = Fals
     existing = set(live_meta.keys())
     expected = _parse_contract_columns(columns_ddl)
     expected_meta = _parse_contract_meta(columns_ddl)
-    missing_defs = [definition for col, definition in expected.items() if col not in existing]
+    pending_rename_targets = _pending_rename_targets(table)
+    missing_defs = [
+        definition
+        for col, definition in expected.items()
+        if col not in existing and col not in pending_rename_targets
+    ]
 
     proposals = _infer_rename_proposals(
         table=table,

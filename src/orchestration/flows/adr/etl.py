@@ -161,7 +161,7 @@ class AdrFlow(BaseFlow):
                     logger.info(f"[{collection}] export skipped: no canonical export mapping")
                 else:
                     dest = self.resolve_export_destination(export_filename)
-                    JSONSink().run(gold_df, dest, partitions=None)
+                    JSONSink().run(gold_df, dest, partitions=None, format="json")
                     exported_collections.append(collection)
                     logger.info(f"[{collection}] exported Gold to JSON: {dest} (profile={config.export_profile})")
 

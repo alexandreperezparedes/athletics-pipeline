@@ -1,5 +1,7 @@
 """Tests for shared export destination resolution."""
 
+from pathlib import Path
+
 import pytest
 
 from src.orchestration.core.base_flow import (
@@ -59,6 +61,27 @@ class TestResolveExportDestination:
         result = BaseFlow.resolve_export_destination(EXPORT_FILENAMES["sprint_trials"], profile="sample")
 
         assert result == str(sample_root / "sprint_trials.json")
+
+    def test_resolves_relative_export_dir_from_project_root(self, monkeypatch, tmp_path):
+        repo_root = tmp_path / "repo"
+        profile_root = Path("data") / "export" / "real"
+        off_root = tmp_path / "elsewhere"
+        off_root.mkdir()
+        monkeypatch.setattr(
+            config,
+            "_pipeline_config",
+            {
+                "export_profile": "real",
+                "exports": {"real": str(profile_root)},
+                "paths": {},
+            },
+        )
+        monkeypatch.chdir(off_root)
+        monkeypatch.setattr("src.orchestration.core.base_flow._project_root", lambda: repo_root)
+
+        result = BaseFlow.resolve_export_destination(EXPORT_FILENAMES["athletes"])
+
+        assert result == str(repo_root / profile_root / "athletes.json")
 
 class TestAdrExportFilenameKeys:
     def test_encoder_sessions_maps_to_adr_encoder(self):

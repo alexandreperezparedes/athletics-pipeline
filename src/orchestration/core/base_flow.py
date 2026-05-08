@@ -23,6 +23,10 @@ EXPORT_FILENAMES = {
 CANONICAL_EXPORT_FILENAMES = frozenset(EXPORT_FILENAMES.values())
 
 
+def _project_root() -> Path:
+    return Path(__file__).resolve().parents[3]
+
+
 class _ImmediateFuture:
     def __init__(self, result: Any) -> None:
         self._result = result
@@ -99,7 +103,11 @@ class BaseFlow(ABC):
                 f"Available profiles: {list(config.exports.keys())}"
             )
 
-        return str(Path(base_export_dir) / export_filename)
+        export_dir = Path(base_export_dir)
+        if not export_dir.is_absolute():
+            export_dir = _project_root() / export_dir
+
+        return str(export_dir / export_filename)
 
     def _cascade(self, layers: Optional[List[str]]) -> None:
         if not self.dependants:

@@ -146,7 +146,7 @@ class AthletesFlow(BaseFlow):
 
         if export and gold_df is not None and not getattr(gold_df, "isEmpty", lambda: gold_df.rdd.isEmpty())():
             dest = self.resolve_export_destination(EXPORT_FILENAMES["athletes"])
-            JSONSink().run(gold_df, dest, partitions=None)
+            JSONSink().run(gold_df, dest, partitions=None, format="json")
             logger.info(f"[athletes] exported Gold to JSON: {dest} (profile={config.export_profile})")
 
         logger.info(f"[athletes] layers {sorted(_layers)} complete")

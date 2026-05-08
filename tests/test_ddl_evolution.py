@@ -92,6 +92,53 @@ def test_rename_skips_when_source_column_missing(monkeypatch):
     assert stats["warnings"] == 1
 
 
+def test_auto_add_missing_columns_skips_pending_rename_targets(monkeypatch):
+    fake = _FakeSpark({"silver.adr_progress": ["evolucion1RM", "_updated_at"]})
+
+    monkeypatch.setattr(evolution, "spark", fake)
+
+    result = evolution._auto_add_missing_columns(
+        "silver.adr_progress",
+        "progression_1rm_text STRING,\nrecord_date DATE,\nrecord_row INT,\nnotes STRING,\n_updated_at TIMESTAMP",
+        dry_run=False,
+    )
+
+    assert result == "applied"
+    assert fake.sql_calls == [
+        "ALTER TABLE silver.adr_progress ADD COLUMNS (notes STRING)"
+    ]
+
+
+def test_evolution_sets_column_mapping_before_adr_progress_renames(monkeypatch):
+    fake = _FakeSpark(
+        {
+            "silver.adr_progress": ["evolucion1RM", "fecha", "fila", "_updated_at"],
+        }
+    )
+
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(
+        evolution,
+        "all_tables",
+        lambda: {
+            "silver.adr_progress": (
+                "progression_1rm_text STRING,\nrecord_date DATE,\nrecord_row INT,\n_updated_at TIMESTAMP"
+            )
+        },
+    )
+
+    stats = evolution.run(dry_run=False)
+
+    assert fake.sql_calls[0].startswith(
+        "ALTER TABLE silver.adr_progress SET TBLPROPERTIES"
+    )
+    assert "'delta.columnMapping.mode' = 'name'" in fake.sql_calls[0]
+    assert "ALTER TABLE silver.adr_progress RENAME COLUMN evolucion1RM TO progression_1rm_text" in fake.sql_calls[1]
+    assert "ALTER TABLE silver.adr_progress RENAME COLUMN fecha TO record_date" in fake.sql_calls[2]
+    assert "ALTER TABLE silver.adr_progress RENAME COLUMN fila TO record_row" in fake.sql_calls[3]
+    assert stats["manual_applied"] == 4
+
+
 def test_rename_inference_confident_manual_alias_match():
     proposals = evolution._infer_rename_proposals(
         table="silver.adr_progress",
