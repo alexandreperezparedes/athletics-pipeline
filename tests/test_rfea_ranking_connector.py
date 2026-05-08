@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any, Dict
 
 from src.connectors.sources import rfea_ranking as ranking_module
@@ -426,46 +427,52 @@ def test_run_ranking_mode_builds_rows(monkeypatch):
     assert any("/options/ranking/2025" in url for url in call_order)
 
 
-def test_normalize_row_payload_copies_raw_scope_metadata():
+def test_normalize_row_payload_has_no_top_level_filter_columns():
     connector = RfeaRankingConnector()
+    filters = {
+        "season": "2025",
+        "style": "AL",
+        "style_label": "Pista",
+        "category_key": "145",
+        "category_label": "Absoluta",
+        "master": "0",
+        "gender": "2",
+        "gender_label": "Femenino",
+        "type": "4",
+        "type_label": "Velocidad",
+        "event": "a1v7Q000000twiaQAA",
+        "event_label": "200m ST",
+        "event_variant": "1",
+        "wind": "false",
+        "foreign": "1",
+        "fed": "0",
+        "club": "0",
+        "circuito": "false",
+        "crono": "false",
+    }
 
     row = connector._normalize_row_payload(
-        row={"ATLETA": "Ana Runner", "MARCA": "6.60"},
+        row={
+            "ATLETA": "Ana Runner",
+            "MARCA": "6.60",
+            "CLUB": "Club Sprint",
+            "FED.": "CAT",
+            "athlete_id": "A1",
+        },
         source_url="https://atletismorfea.es/ranking/atleta",
         page_number=1,
-        filters={
-            "season": "2025",
-            "style": "AL",
-            "style_label": "Pista",
-            "category_key": "145",
-            "category_label": "Absoluta",
-            "master": "0",
-            "gender": "2",
-            "gender_label": "Femenino",
-            "type": "4",
-            "type_label": "Velocidad",
-            "event": "a1v7Q000000twiaQAA",
-            "event_label": "200m ST",
-            "event_variant": "1",
-            "wind": "false",
-            "foreign": "1",
-            "fed": "0",
-            "club": "0",
-            "circuito": "false",
-            "crono": "false",
-        },
+        filters=filters,
         scope_key="scope-1",
     )
 
-    assert row["athlete_name"] == "Ana Runner"
+    assert row["athlete_id"] == "A1"
     assert row["event_name"] == "200m ST"
-    assert row["style"] == "AL"
-    assert row["style_label"] == "Pista"
-    assert row["category_key"] == "145"
-    assert row["gender"] == "2"
-    assert row["type_label"] == "Velocidad"
-    assert row["event_label"] == "200m ST"
-    assert row["event_variant"] == "1"
+    assert row["CLUB"] == "Club Sprint"
+    assert row["FED."] == "CAT"
+    assert "athlete_name" not in row
+    for field in filters:
+        assert field not in row
+    assert json.loads(row["filters"]) == filters
 
 
 def test_request_with_retries_records_failure(monkeypatch):

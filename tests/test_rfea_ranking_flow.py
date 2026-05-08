@@ -2,9 +2,19 @@ import argparse
 import json
 from pathlib import Path
 
+from pyspark.sql.types import IntegerType, StringType, StructField, StructType
+
+from src.etl.steps import LookupStep
 from src.orchestration.flows.rfea_ranking import etl as rfea_etl
 from src.orchestration.flows.rfea_ranking.etl import RfeaRankingFlow
+from src.orchestration.flows.rfea_ranking.queries import RFEA_RANKING_STEPS
 from src.utils.config import config
+
+
+def _patch_athletes_lookup_target(monkeypatch, target: str = "test_athletes_lookup") -> str:
+    lookup_step = next(step for step in RFEA_RANKING_STEPS["rfea_ranking"]["silver"] if isinstance(step, LookupStep))
+    monkeypatch.setattr(lookup_step, "_target", target)
+    return target
 
 
 def test_rfea_flow_registered_in_cli_registry():
@@ -231,13 +241,14 @@ def test_ingest_loads_and_persists_filter_and_scope_artifacts(monkeypatch, tmp_p
     captured = {}
 
     bronze_dir = tmp_path / "rfea_ranking"
-    (bronze_dir / "filters_by_season").mkdir(parents=True)
-    (bronze_dir / "filters_ingest_status").mkdir(parents=True)
-    (bronze_dir / "filters_by_season" / "latest.json").write_text(
+    state_dir = tmp_path / "rfea_ranking_state"
+    (state_dir / "filters_by_season").mkdir(parents=True)
+    (state_dir / "filters_ingest_status").mkdir(parents=True)
+    (state_dir / "filters_by_season" / "latest.json").write_text(
         json.dumps({"2025": [{"scope_type": "ranking", "season": "2025", "event": "60ml"}]}),
         encoding="utf-8",
     )
-    (bronze_dir / "filters_ingest_status" / "latest.json").write_text(
+    (state_dir / "filters_ingest_status" / "latest.json").write_text(
         json.dumps({"scope-1": {"status": "completed", "last_page_succeeded": 3}}),
         encoding="utf-8",
     )
@@ -272,10 +283,10 @@ def test_ingest_loads_and_persists_filter_and_scope_artifacts(monkeypatch, tmp_p
 
     assert captured["filters_by_season"] == {"2025": [{"scope_type": "ranking", "season": "2025", "event": "60ml"}]}
     assert captured["scope_ingest_status"] == {"scope-1": {"status": "completed", "last_page_succeeded": 3}}
-    assert json.loads((bronze_dir / "filters_by_season" / "latest.json").read_text(encoding="utf-8")) == {
+    assert json.loads((state_dir / "filters_by_season" / "latest.json").read_text(encoding="utf-8")) == {
         "2025": [{"scope_type": "ranking", "season": "2025", "event": "200"}]
     }
-    assert json.loads((bronze_dir / "filters_ingest_status" / "latest.json").read_text(encoding="utf-8")) == {
+    assert json.loads((state_dir / "filters_ingest_status" / "latest.json").read_text(encoding="utf-8")) == {
         "scope-2": {"status": "valid", "last_page_succeeded": 5}
     }
 
@@ -398,26 +409,77 @@ def test_ingest_persists_deduplicated_athlete_base(monkeypatch, tmp_path: Path):
 
     flow._ingest(mode="season", seasons=["2025"])
 
-    athlete_base = json.loads((bronze_dir / "athlete_base" / "latest.json").read_text(encoding="utf-8"))
+    athlete_base = json.loads((tmp_path / "rfea_ranking_state" / "athlete_base" / "latest.json").read_text(encoding="utf-8"))
     assert athlete_base == [
         {"athlete_id": "A1", "athlete_name": "Runner One"},
         {"athlete_id": "A2", "athlete_name": "Runner Two"},
     ]
 
 
+def test_ingest_persists_athlete_base_from_raw_atleta(monkeypatch, tmp_path: Path):
+    flow = RfeaRankingFlow()
+
+    records = [
+        {"athlete_id": "A1", "ATLETA": "Runner One", "event_name": "60m"},
+        {"athlete_id": "A2", "ATLETA": "Runner Two", "event_name": "200m"},
+    ]
+
+    class FakeConnector:
+        def run(self, *args, **kwargs):
+            return records
+
+        def get_failures(self):
+            return []
+
+        def get_run_status(self):
+            return {"last_success_scope_key": "scope-2", "last_success_page": 1, "stopped_on_ban": False, "stop_reason": ""}
+
+        def get_filters_by_season(self):
+            return {}
+
+        def get_scope_ingest_status(self):
+            return {}
+
+    class FakeSink:
+        def run(self, records, dest, partitions=None):
+            return str(dest)
+
+    bronze_dir = tmp_path / "rfea_ranking"
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.RfeaRankingConnector", lambda: FakeConnector())
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.JSONSink", lambda: FakeSink())
+    monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl._bronze_entity_dir", lambda: str(bronze_dir))
+    monkeypatch.setitem(rfea_etl.config.paths, "bronze", str(tmp_path))
+
+    flow._ingest(mode="season", seasons=["2025"])
+
+    athlete_base = json.loads((tmp_path / "rfea_ranking_state" / "athlete_base" / "latest.json").read_text(encoding="utf-8"))
+    assert athlete_base == [
+        {"athlete_id": "A1", "athlete_name": "Runner One"},
+        {"athlete_id": "A2", "athlete_name": "Runner Two"},
+    ]
+
+
+def test_state_artifact_paths_resolve_under_rfea_ranking_state(monkeypatch, tmp_path: Path):
+    monkeypatch.setitem(rfea_etl.config.paths, "bronze", str(tmp_path))
+
+    assert rfea_etl._filters_by_season_path().replace("\\", "/").endswith("rfea_ranking_state/filters_by_season/latest.json")
+    assert rfea_etl._filters_ingest_status_path().replace("\\", "/").endswith("rfea_ranking_state/filters_ingest_status/latest.json")
+    assert rfea_etl._athlete_base_path().replace("\\", "/").endswith("rfea_ranking_state/athlete_base/latest.json")
+
+
 def test_silver_handles_bronze_rows_without_optional_columns(monkeypatch):
     flow = RfeaRankingFlow()
     spark = config.get_spark()
-    spark.sql("DROP VIEW IF EXISTS silver.athletes")
-    spark.sql("CREATE DATABASE IF NOT EXISTS silver")
+    lookup_target = _patch_athletes_lookup_target(monkeypatch)
     spark.sql(
-        "CREATE OR REPLACE VIEW silver.athletes AS "
+        f"CREATE OR REPLACE TEMP VIEW {lookup_target} AS "
         "SELECT CAST(NULL AS INT) AS athlete_id, CAST(NULL AS STRING) AS alias_normalized WHERE 1 = 0"
     )
     bronze_df = spark.createDataFrame(
         [
             {
                 "CIUDAD": "Madrid",
+                "ATLETA": "Runner One",
                 "CLUB": "Club A",
                 "F.N.": "2000-01-01",
                 "FECHA": "2025-01-10",
@@ -426,7 +488,6 @@ def test_silver_handles_bronze_rows_without_optional_columns(monkeypatch):
                 "PAÍS": "ESP",
                 "POS.": "1",
                 "VIENTO": "+0.1",
-                "athlete_name": "Runner One",
                 "event_name": "60m",
                 "source_url": "https://example.test",
                 "page_number": 1,
@@ -451,43 +512,74 @@ def test_silver_handles_bronze_rows_without_optional_columns(monkeypatch):
         assert row["reaction_time"] is None
         assert row["championship"] is None
     finally:
-        spark.sql("DROP VIEW IF EXISTS silver.athletes")
+        spark.sql(f"DROP VIEW IF EXISTS {lookup_target}")
 
 
-def test_silver_derives_source_backed_dimensions(monkeypatch):
+def test_silver_derives_dimensions_from_filters_only_bronze_rows(monkeypatch):
     flow = RfeaRankingFlow()
     spark = config.get_spark()
-    spark.sql("DROP VIEW IF EXISTS silver.athletes")
-    spark.sql("CREATE DATABASE IF NOT EXISTS silver")
-    spark.sql("CREATE OR REPLACE VIEW silver.athletes AS SELECT 101 AS athlete_id, 'runner one' AS alias_normalized")
+    lookup_target = _patch_athletes_lookup_target(monkeypatch)
+    spark.sql(f"CREATE OR REPLACE TEMP VIEW {lookup_target} AS SELECT 101 AS athlete_id, 'runner one' AS alias_normalized")
     bronze_df = spark.createDataFrame(
         [
             {
-                "athlete_id": "RFEA-1",
                 "ATLETA": "Runner One",
-                "MARCA": "6.60",
-                "event_name": "60m flat",
-                "season": "2025",
-                "style": "PC",
-                "style_label": "Short track",
-                "category_key": "145",
-                "category_label": "Absoluta",
-                "master": "0",
-                "gender": "2",
-                "gender_label": "Femenino",
-                "type": "4",
-                "type_label": "Velocidad",
-                "event": "evt-1",
-                "event_label": "60m ST",
-                "event_variant": "1",
+                "MARCA": "42:24.68",
+                "CLUB": "Diputación Valencia C.A.",
+                "F.N.": "29/04/1996",
+                "PAÍS": "ESP",
+                "FED.": "AND",
+                "POS.": "1",
+                "CIUDAD": "Tarragona",
+                "FECHA": "02/08/2025",
+                "athlete_id": "0017Q00000dKWMvQAO",
+                "event_name": "",
                 "source_url": "https://example.test",
                 "page_number": 1,
-                "filters": "{}",
+                "filters": json.dumps(
+                    {
+                        "season": "2025",
+                        "style": "AL",
+                        "style_label": "Pista",
+                        "category_key": "145",
+                        "category_label": "Absoluta",
+                        "master": "0",
+                        "gender": "2",
+                        "gender_label": "Femenino",
+                        "type": "11",
+                        "type_label": "Marcha",
+                        "event": "a1v7Q000000twnyQAA",
+                        "event_label": "10.000m marcha",
+                        "event_variant": "0",
+                        "foreign": "1",
+                    }
+                ),
                 "fetched_at": "2026-05-07T00:00:00",
                 "scope_key": "scope-1",
                 "row_hash": "hash-1",
             }
-        ]
+        ],
+        schema=StructType(
+            [
+                StructField("ATLETA", StringType(), True),
+                StructField("MARCA", StringType(), True),
+                StructField("CLUB", StringType(), True),
+                StructField("F.N.", StringType(), True),
+                StructField("PAÍS", StringType(), True),
+                StructField("FED.", StringType(), True),
+                StructField("POS.", StringType(), True),
+                StructField("CIUDAD", StringType(), True),
+                StructField("FECHA", StringType(), True),
+                StructField("athlete_id", StringType(), True),
+                StructField("event_name", StringType(), True),
+                StructField("source_url", StringType(), True),
+                StructField("page_number", IntegerType(), True),
+                StructField("filters", StringType(), True),
+                StructField("fetched_at", StringType(), True),
+                StructField("scope_key", StringType(), True),
+                StructField("row_hash", StringType(), True),
+            ]
+        ),
     )
 
     monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.JsonConnector.run", lambda *args, **kwargs: bronze_df)
@@ -497,26 +589,32 @@ def test_silver_derives_source_backed_dimensions(monkeypatch):
         result = flow._silver()
         row = result.collect()[0]
 
-        assert row["rfea_athlete_id"] == "RFEA-1"
+        assert row["rfea_athlete_id"] == "0017Q00000dKWMvQAO"
         assert row["athlete_id"] == 101
         assert row["athlete_name"] == "Runner One"
-        assert row["event_name"] == "60m flat"
+        assert row["event_key"] == "a1v7Q000000twnyQAA"
+        assert row["event_name"] == "10.000m marcha"
         assert row["season"] == "2025"
+        assert row["event_variant"] == "0"
+        assert row["style_code"] == "AL"
+        assert row["style_name"] == "Pista"
+        assert row["category_key"] == "145"
         assert row["category_name"] == "Absoluta"
+        assert row["gender_key"] == "2"
         assert row["gender_name"] == "Femenino"
-        assert row["sector_name"] == "Velocidad"
-        assert row["style_name"] == "Short track"
-        assert row["main_category"] == "short_track"
+        assert row["sector_key"] == "11"
+        assert row["sector_name"] == "Marcha"
+        assert row["club"] == "Diputación Valencia C.A."
+        assert row["main_category"] == "pista"
     finally:
-        spark.sql("DROP VIEW IF EXISTS silver.athletes")
+        spark.sql(f"DROP VIEW IF EXISTS {lookup_target}")
 
 
 def test_silver_keeps_unmatched_rows_with_null_canonical_athlete_id(monkeypatch):
     flow = RfeaRankingFlow()
     spark = config.get_spark()
-    spark.sql("DROP VIEW IF EXISTS silver.athletes")
-    spark.sql("CREATE DATABASE IF NOT EXISTS silver")
-    spark.sql("CREATE OR REPLACE VIEW silver.athletes AS SELECT 101 AS athlete_id, 'someone else' AS alias_normalized")
+    lookup_target = _patch_athletes_lookup_target(monkeypatch)
+    spark.sql(f"CREATE OR REPLACE TEMP VIEW {lookup_target} AS SELECT 101 AS athlete_id, 'someone else' AS alias_normalized")
     bronze_df = spark.createDataFrame(
         [
             {
@@ -524,22 +622,25 @@ def test_silver_keeps_unmatched_rows_with_null_canonical_athlete_id(monkeypatch)
                 "ATLETA": "Unknown Runner",
                 "MARCA": "6.80",
                 "event_name": "60m flat",
-                "event_label": "60m ST",
-                "season": "2025",
-                "style": "PC",
-                "style_label": "Short track",
-                "category_key": "145",
-                "category_label": "Absoluta",
-                "master": "0",
-                "gender": "2",
-                "gender_label": "Femenino",
-                "type": "4",
-                "type_label": "Velocidad",
-                "event": "evt-9",
-                "event_variant": "1",
                 "source_url": "https://example.test",
                 "page_number": 1,
-                "filters": "{}",
+                "filters": json.dumps(
+                    {
+                        "season": "2025",
+                        "style": "PC",
+                        "style_label": "Short track",
+                        "category_key": "145",
+                        "category_label": "Absoluta",
+                        "master": "0",
+                        "gender": "2",
+                        "gender_label": "Femenino",
+                        "type": "4",
+                        "type_label": "Velocidad",
+                        "event": "evt-9",
+                        "event_label": "60m ST",
+                        "event_variant": "1",
+                    }
+                ),
                 "fetched_at": "2026-05-07T00:00:00",
                 "scope_key": "scope-9",
                 "row_hash": "hash-9",
@@ -557,6 +658,8 @@ def test_silver_keeps_unmatched_rows_with_null_canonical_athlete_id(monkeypatch)
         assert row["rfea_athlete_id"] == "RFEA-9"
         assert row["athlete_id"] is None
         assert row["athlete_name"] == "Unknown Runner"
+        assert row["event_key"] == "evt-9"
         assert row["event_name"] == "60m flat"
+        assert row["season"] == "2025"
     finally:
-        spark.sql("DROP VIEW IF EXISTS silver.athletes")
+        spark.sql(f"DROP VIEW IF EXISTS {lookup_target}")

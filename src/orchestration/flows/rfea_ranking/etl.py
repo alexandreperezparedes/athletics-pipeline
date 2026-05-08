@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import pyspark.sql.functions as sf
-from pyspark.sql.types import StringType
+from pyspark.sql.types import StringType, StructField, StructType
 from loguru import logger
 
 from ....connectors.sinks.delta import DeltaSink
@@ -28,15 +28,15 @@ def _state_dir() -> str:
 
 
 def _filters_by_season_path() -> str:
-    return os.path.join(_bronze_entity_dir(), "filters_by_season", "latest.json")
+    return os.path.join(_state_dir(), "filters_by_season", "latest.json")
 
 
 def _filters_ingest_status_path() -> str:
-    return os.path.join(_bronze_entity_dir(), "filters_ingest_status", "latest.json")
+    return os.path.join(_state_dir(), "filters_ingest_status", "latest.json")
 
 
 def _athlete_base_path() -> str:
-    return os.path.join(_bronze_entity_dir(), "athlete_base", "latest.json")
+    return os.path.join(_state_dir(), "athlete_base", "latest.json")
 
 
 _OPTIONAL_BRONZE_COLUMNS = (
@@ -54,19 +54,36 @@ _OPTIONAL_BRONZE_COLUMNS = (
     "FECHA",
     "athlete_id",
     "event_name",
-    "season",
-    "style",
-    "style_label",
-    "category_key",
-    "category_label",
-    "master",
-    "gender",
-    "gender_label",
-    "type",
-    "type_label",
-    "event",
-    "event_label",
-    "event_variant",
+    "source_url",
+    "page_number",
+    "filters",
+    "fetched_at",
+    "scope_key",
+    "row_hash",
+)
+
+FILTERS_SCHEMA = StructType(
+    [
+        StructField("season", StringType()),
+        StructField("style", StringType()),
+        StructField("style_label", StringType()),
+        StructField("category_key", StringType()),
+        StructField("category_label", StringType()),
+        StructField("master", StringType()),
+        StructField("gender", StringType()),
+        StructField("gender_label", StringType()),
+        StructField("type", StringType()),
+        StructField("type_label", StringType()),
+        StructField("event", StringType()),
+        StructField("event_label", StringType()),
+        StructField("event_variant", StringType()),
+        StructField("foreign", StringType()),
+        StructField("wind", StringType()),
+        StructField("fed", StringType()),
+        StructField("club", StringType()),
+        StructField("circuito", StringType()),
+        StructField("crono", StringType()),
+    ]
 )
 
 
@@ -225,7 +242,7 @@ class RfeaRankingFlow(BaseFlow):
     def _track_athlete_base(self, athlete_base: Dict[str, Dict[str, str]], rows: List[Dict[str, Any]]) -> None:
         for row in rows:
             athlete_id = str(row.get("athlete_id") or "").strip()
-            athlete_name = str(row.get("athlete_name") or "").strip()
+            athlete_name = str(row.get("athlete_name") or row.get("ATLETA") or "").strip()
             if not athlete_id or not athlete_name or athlete_id in athlete_base:
                 continue
             athlete_base[athlete_id] = {
@@ -264,15 +281,10 @@ class RfeaRankingFlow(BaseFlow):
     def _silver(self, date: Optional[str] = None) -> Any:
         source = _bronze_entity_dir()
         df = JsonConnector().run(source, date=date, mode="exact" if date else "latest")
-        if "athlete_name" in df.columns:
-            if "ATLETA" in df.columns:
-                df = df.withColumn("ATLETA", sf.coalesce(sf.col("ATLETA"), sf.col("athlete_name")))
-            else:
-                df = df.withColumn("ATLETA", sf.col("athlete_name"))
-            df = df.drop("athlete_name")
         for column in _OPTIONAL_BRONZE_COLUMNS:
             if column not in df.columns:
                 df = df.withColumn(column, sf.lit(None).cast(StringType()))
+        df = df.withColumn("filters_payload", sf.from_json("filters", FILTERS_SCHEMA))
         for step in RFEA_RANKING_STEPS["rfea_ranking"]["silver"]:
             df = step.run(df, "rfea_ranking")
         df = df.dropDuplicates(["row_hash"]).withColumn("_updated_at", sf.lit(datetime.now().isoformat()))

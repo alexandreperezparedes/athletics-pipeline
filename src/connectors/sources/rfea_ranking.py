@@ -835,33 +835,7 @@ class RfeaRankingConnector(SourceConnector):
         scope_key: str,
     ) -> Dict[str, Any]:
         normalized = dict(row)
-        normalized.setdefault(
-            "athlete_name",
-            row.get("ATLETA") or row.get("athlete_name") or filters.get("athlete_name"),
-        )
         normalized.setdefault("event_name", row.get("PRUEBA") or row.get("event_name") or filters.get("event_label"))
-        for field in (
-            "season",
-            "style",
-            "style_label",
-            "category_key",
-            "category_label",
-            "master",
-            "gender",
-            "gender_label",
-            "type",
-            "type_label",
-            "event",
-            "event_label",
-            "event_variant",
-            "wind",
-            "foreign",
-            "fed",
-            "club",
-            "circuito",
-            "crono",
-        ):
-            normalized[field] = filters.get(field)
         normalized["source_url"] = source_url
         normalized["page_number"] = page_number
         normalized["filters"] = json.dumps(filters, ensure_ascii=False, sort_keys=True)

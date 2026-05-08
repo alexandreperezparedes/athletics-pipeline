@@ -26,28 +26,31 @@ RFEA_RANKING_STEPS: dict = {
             DeriveStep(
                 [
                     DerivedSpec("rfea_athlete_id", "athlete_id"),
-                    DerivedSpec("event_key", "event"),
-                    DerivedSpec("event_name", "coalesce(event_name, event_label)"),
-                    DerivedSpec("style_code", "style"),
-                    DerivedSpec("style_name", "style_label"),
+                    DerivedSpec("event_key", "filters_payload.event"),
+                    DerivedSpec("event_name", "coalesce(nullif(event_name, ''), filters_payload.event_label)"),
+                    DerivedSpec("event_variant", "filters_payload.event_variant"),
+                    DerivedSpec("season", "filters_payload.season"),
+                    DerivedSpec("style_code", "filters_payload.style"),
+                    DerivedSpec("style_name", "filters_payload.style_label"),
                     DerivedSpec(
                         "main_category",
                         """
                         case
-                            when style = 'PC' then 'short_track'
-                            when style = 'AL' then 'pista'
-                            when style = 'RT' then 'ruta'
-                            when style = 'MA' then 'marcha'
+                            when filters_payload.style = 'PC' then 'short_track'
+                            when filters_payload.style = 'AL' then 'pista'
+                            when filters_payload.style = 'RT' then 'ruta'
+                            when filters_payload.style = 'MA' then 'marcha'
                             else null
                         end
                         """,
                     ),
-                    DerivedSpec("category_name", "category_label"),
-                    DerivedSpec("master_category", "master"),
-                    DerivedSpec("gender_key", "gender"),
-                    DerivedSpec("gender_name", "gender_label"),
-                    DerivedSpec("sector_key", "type"),
-                    DerivedSpec("sector_name", "type_label"),
+                    DerivedSpec("category_key", "filters_payload.category_key"),
+                    DerivedSpec("category_name", "filters_payload.category_label"),
+                    DerivedSpec("master_category", "filters_payload.master"),
+                    DerivedSpec("gender_key", "filters_payload.gender"),
+                    DerivedSpec("gender_name", "filters_payload.gender_label"),
+                    DerivedSpec("sector_key", "filters_payload.type"),
+                    DerivedSpec("sector_name", "filters_payload.type_label"),
                 ]
             ),
             CastStep(
