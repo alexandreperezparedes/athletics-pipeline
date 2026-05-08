@@ -2,8 +2,9 @@ import argparse
 import json
 from pathlib import Path
 
-from pyspark.sql.types import IntegerType, StringType, StructField, StructType
+from pyspark.sql.types import DateType, IntegerType, StringType, StructField, StructType
 
+from src.connectors.sinks.delta import DeltaSink
 from src.etl.steps import LookupStep
 from src.orchestration.flows.rfea_ranking import etl as rfea_etl
 from src.orchestration.flows.rfea_ranking.etl import RfeaRankingFlow
@@ -513,6 +514,80 @@ def test_silver_handles_bronze_rows_without_optional_columns(monkeypatch):
         assert row["championship"] is None
     finally:
         spark.sql(f"DROP VIEW IF EXISTS {lookup_target}")
+
+
+def test_gold_keeps_canonical_athlete_id_and_nulls(monkeypatch):
+    flow = RfeaRankingFlow()
+    spark = config.get_spark()
+    silver_df = spark.createDataFrame(
+        [
+            {
+                "athlete_id": 101,
+                "athlete_name": "Runner One",
+                "event_name": "60m",
+                "performance_mark": "6.60",
+                "reaction_time": None,
+                "wind": None,
+                "birth_date": None,
+                "country": "ESP",
+                "federation": "MAD",
+                "club": "Club A",
+                "championship": None,
+                "position": 1,
+                "city": "Madrid",
+                "event_date": None,
+            },
+            {
+                "athlete_id": None,
+                "athlete_name": "Runner Two",
+                "event_name": "200m",
+                "performance_mark": "21.50",
+                "reaction_time": None,
+                "wind": None,
+                "birth_date": None,
+                "country": "ESP",
+                "federation": "CAT",
+                "club": "Club B",
+                "championship": None,
+                "position": 2,
+                "city": "Barcelona",
+                "event_date": None,
+            },
+        ],
+        schema=StructType(
+            [
+                StructField("athlete_id", IntegerType(), True),
+                StructField("athlete_name", StringType(), True),
+                StructField("event_name", StringType(), True),
+                StructField("performance_mark", StringType(), True),
+                StructField("reaction_time", StringType(), True),
+                StructField("wind", StringType(), True),
+                StructField("birth_date", DateType(), True),
+                StructField("country", StringType(), True),
+                StructField("federation", StringType(), True),
+                StructField("club", StringType(), True),
+                StructField("championship", StringType(), True),
+                StructField("position", IntegerType(), True),
+                StructField("city", StringType(), True),
+                StructField("event_date", DateType(), True),
+            ]
+        ),
+    )
+
+    captured = {}
+
+    def fake_run(self, df, table, mode="error", **kwargs):
+        captured["table"] = table
+        captured["rows"] = [row.asDict() for row in df.collect()]
+        return table
+
+    monkeypatch.setattr(DeltaSink, "run", fake_run)
+
+    flow._gold(silver_df)
+
+    assert captured["table"] == "gold.rfea_ranking"
+    assert captured["rows"][0]["athlete_id"] == 101
+    assert captured["rows"][1]["athlete_id"] is None
 
 
 def test_silver_derives_dimensions_from_filters_only_bronze_rows(monkeypatch):

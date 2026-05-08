@@ -41,3 +41,10 @@ def test_silver_selects_filter_derived_dimension_columns():
     assert "gender_name" in select_step._columns
     assert "sector_key" in select_step._columns
     assert "sector_name" in select_step._columns
+
+
+def test_gold_selects_canonical_athlete_id():
+    gold = RFEA_RANKING_STEPS["rfea_ranking"]["gold"]
+    select_step = next(step for step in gold if isinstance(step, SelectStep))
+
+    assert "athlete_id" in select_step._columns

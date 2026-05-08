@@ -112,6 +112,7 @@ RFEA_RANKING_STEPS: dict = {
         "gold": [
             SelectStep(
                 [
+                    "athlete_id",
                     "athlete_name",
                     "event_name",
                     "performance_mark",

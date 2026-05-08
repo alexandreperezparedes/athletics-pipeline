@@ -255,6 +255,7 @@ GOLD_TABLES: dict[str, str] = {
         athlete_id      INT
     """,
     "gold.rfea_ranking": """
+        athlete_id        INT,
         athlete_name      STRING,
         event_name        STRING,
         performance_mark  STRING,
