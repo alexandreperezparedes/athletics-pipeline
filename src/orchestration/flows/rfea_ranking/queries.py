@@ -106,7 +106,7 @@ RFEA_RANKING_STEPS: dict = {
                 left_on="athlete_name",
                 right_on="alias_normalized",
                 attach=["athlete_id"],
-                on_miss="warn",
+                on_miss="null",
                 drop_left=False,
             ),
             SelectStep(

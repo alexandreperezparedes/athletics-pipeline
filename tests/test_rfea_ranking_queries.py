@@ -61,6 +61,13 @@ def test_gold_performs_canonical_athlete_lookup():
     assert lookup_step._attach == ["athlete_id"]
 
 
+def test_gold_lookup_keeps_unmatched_rows_without_warnings():
+    gold = RFEA_RANKING_STEPS["rfea_ranking"]["gold"]
+    lookup_step = next(step for step in gold if isinstance(step, LookupStep))
+
+    assert lookup_step._on_miss == "null"
+
+
 def test_silver_has_no_canonical_athlete_lookup_or_column():
     silver = RFEA_RANKING_STEPS["rfea_ranking"]["silver"]
 
