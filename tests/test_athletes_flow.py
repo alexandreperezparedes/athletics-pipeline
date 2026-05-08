@@ -143,8 +143,18 @@ class TestAthletesFlowGold:
 
 
 class TestCascade:
+    def test_athletes_registers_rfea_ranking_silver_gold_cascade(self):
+        factories = {
+            dependant.flow_factory: dependant
+            for dependant in AthletesFlow.dependants
+        }
+
+        assert AthletesFlow._rfea_ranking_factory in factories
+        assert factories[AthletesFlow._rfea_ranking_factory].triggered_by_layer == "silver"
+        assert factories[AthletesFlow._rfea_ranking_factory].layers_to_run == ["silver", "gold"]
+
     def test_athletes_silver_cascades_to_dependants(self, tmp_raw_csv, monkeypatch):
-        """When AthletesFlow runs silver, both registered dependants fire with layers=['gold']."""
+        """When AthletesFlow runs silver, registered dependants fire with their configured layers."""
         from src.orchestration.core.base_flow import Dependant
 
         invocations: list = []
@@ -159,6 +169,7 @@ class TestCascade:
         fake_dependants = [
             Dependant(lambda: FakeFlow("sprint_trials"), "silver", ["gold"]),
             Dependant(lambda: FakeFlow("adr"),           "silver", ["gold"]),
+            Dependant(lambda: FakeFlow("rfea_ranking"),  "silver", ["silver", "gold"]),
         ]
         monkeypatch.setattr(AthletesFlow, "dependants", fake_dependants)
 
@@ -171,8 +182,11 @@ class TestCascade:
         names = [name for name, _ in invocations]
         assert "sprint_trials" in names
         assert "adr" in names
-        for _, kwargs in invocations:
-            assert kwargs.get("layers") == ["gold"]
+        assert invocations == [
+            ("sprint_trials", {"layers": ["gold"]}),
+            ("adr", {"layers": ["gold"]}),
+            ("rfea_ranking", {"layers": ["silver", "gold"]}),
+        ]
 
     def test_athletes_bronze_only_does_not_cascade(self, tmp_raw_csv, monkeypatch):
         """Cascade fires only when the trigger layer (silver) is in executed layers."""
