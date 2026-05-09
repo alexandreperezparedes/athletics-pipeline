@@ -139,22 +139,31 @@ ADR_STEPS: dict = {
             ]),
         ],
     },
-    "progress": {
+        "progress": {
         "source_collection": "progresos",
         "silver": [
             CastStep([
                 CastSpec("valor1RM",        "double", "current_1rm"),
                 CastSpec("antiguoValor1RM", "double", "previous_1rm"),
             ]),
+            RenameStep({
+                "evolucion1RM": "progression_1rm_text",
+                "fecha": "record_date",
+                "fila": "record_row",
+            }),
             SplitArrayStep([
                 SplitArraySpec(
-                    source="evolucion1RM",
+                    source="progression_1rm_text",
                     separator=",",
                     element_dtype="double",
                     alias="progression_1rm",
                 ),
             ]),
             DropStep(["_athlete_id", "_source", "_ingest_timestamp"]),
+            SelectStep([
+                "_doc_id", "_athlete_name", "current_1rm", "previous_1rm",
+                "progression_1rm", "progression_1rm_text", "record_date", "record_row",
+            ]),
         ],
         "gold": [
             DeriveStep([
@@ -172,6 +181,7 @@ ADR_STEPS: dict = {
             ),
             SelectStep([
                 "_doc_id", "current_1rm", "previous_1rm", "progression_1rm",
+                "progression_1rm_text", "record_date", "record_row",
                 "improvement", "progression_points", "first_value", "latest_value",
                 "athlete_id",
             ]),

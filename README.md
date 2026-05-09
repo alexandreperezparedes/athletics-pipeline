@@ -117,12 +117,43 @@ uv run python -m src.orchestration.flows adr --collections encoder_sessions
 uv run python -m src.orchestration.flows adr --layer silver gold --date 20260101
 ```
 
+### Export sync
+```powershell
+# Step 1: export a flow to the configured profile path
+uv run python -m src.orchestration.flows athletes --layer gold --export
+uv run python -m src.orchestration.flows sprint-trials --layer gold --export
+uv run python -m src.orchestration.flows adr --layer gold --export
+
+# Step 2: publish one export profile to the website
+uv run python -m src.orchestration.flows export-sync --profile sample
+uv run python -m src.orchestration.flows export-sync --profile real
+```
+
+`--profile` is only used by `export-sync`. The ETL `--export` flag writes to the profile path configured in `configs/config.yaml`.
+
+If sync fails because exports are missing, run the ETL export step first.
+
 ### Catalog DDL
 ```powershell
 uv run python -m src.orchestration.ddl              # create silver / gold databases
-uv run python -m src.orchestration.ddl --evolution  # apply additive ALTERs from CHANGES list
+uv run python -m src.orchestration.ddl --evolution --dry-run  # preview planned ALTERs
+uv run python -m src.orchestration.ddl --evolution            # apply schema evolution
 uv run python -m src.orchestration.ddl --reset      # drop all silver/gold tables (keeps databases)
 ```
+
+Schema evolution uses a strict-safety strategy:
+- auto-mode applies additive `ADD COLUMNS` only
+- rename/property operations are explicit via `MANUAL_CHANGES`
+
+See the full operational guide: `docs/ddl-evolution-guide.md`.
+
+Common migration scenarios:
+
+| Scenario | What to do |
+|----------|------------|
+| Add a column | Update `tables.py` → run `--evolution --dry-run` → run `--evolution` |
+| Rename a column | Update `tables.py` + add `rename_column` in `MANUAL_CHANGES` → dry-run → apply |
+| Full table reset | Run `--reset` (drops all silver/gold tables, keeps databases) |
 
 ### Invoke a flow programmatically
 ```python

@@ -113,6 +113,7 @@ import json
 import os
 from datetime import datetime
 from src.connectors.sinks import JSONSink
+from src.utils.config import config
 
 
 def test_json_sink_list_of_dicts_no_partition(tmp_path):
@@ -120,10 +121,11 @@ def test_json_sink_list_of_dicts_no_partition(tmp_path):
     dest = str(tmp_path / "out.jsonl")
     path = JSONSink().run(records, dest, partitions=None)
     assert os.path.exists(path)
-    lines = Path(path).read_text(encoding="utf-8").strip().splitlines()
-    assert len(lines) == 2
-    assert json.loads(lines[0]) == {"id": 1, "name": "Alice"}
-    assert json.loads(lines[1]) == {"id": 2, "name": "Bob"}
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line) for line in lines] == [
+        {"id": 1, "name": "Alice"},
+        {"id": 2, "name": "Bob"},
+    ]
 
 
 def test_json_sink_list_of_dicts_with_partition(tmp_path):
@@ -132,8 +134,16 @@ def test_json_sink_list_of_dicts_with_partition(tmp_path):
     path = JSONSink().run(records, dest, partitions={"partition": "20260409"})
     assert "partition=20260409" in path.replace("\\", "/")
     assert os.path.exists(path)
-    lines = Path(path).read_text(encoding="utf-8").strip().splitlines()
-    assert json.loads(lines[0]) == {"id": 1}
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line) for line in lines] == [{"id": 1}]
+
+
+def test_json_sink_list_of_dicts_json_format_writes_array(tmp_path):
+    records = [{"id": 1}, {"id": 2}]
+    dest = str(tmp_path / "out.json")
+    path = JSONSink().run(records, dest, partitions=None, format="json")
+    assert os.path.exists(path)
+    assert json.loads(Path(path).read_text(encoding="utf-8")) == [{"id": 1}, {"id": 2}]
 
 
 def test_json_sink_default_partition_is_today(tmp_path):
@@ -149,6 +159,28 @@ def test_json_sink_creates_directory(tmp_path):
     dest = str(tmp_path / "deep" / "nested" / "out.jsonl")
     path = JSONSink().run(records, dest, partitions=None)
     assert os.path.exists(path)
+
+
+def test_json_sink_dataframe_default_is_jsonl(tmp_path):
+    spark = config.get_spark()
+    df = spark.createDataFrame([{"id": 1}, {"id": 2}])
+    dest = str(tmp_path / "df_out.jsonl")
+    path = JSONSink().run(df, dest, partitions=None)
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    assert [json.loads(line) for line in lines] == [{"id": 1}, {"id": 2}]
+
+
+def test_json_sink_dataframe_json_format_writes_array(tmp_path):
+    spark = config.get_spark()
+    df = spark.createDataFrame([{"id": 1}, {"id": 2}])
+    dest = str(tmp_path / "df_out.json")
+    path = JSONSink().run(df, dest, partitions=None, format="json")
+    assert json.loads(Path(path).read_text(encoding="utf-8")) == [{"id": 1}, {"id": 2}]
+
+
+def test_json_sink_rejects_unknown_format(tmp_path):
+    with pytest.raises(ValueError, match="Unsupported JSONSink format"):
+        JSONSink().run([{"id": 1}], str(tmp_path / "out.json"), partitions=None, format="yaml")
 
 
 # RestApiConnector tests

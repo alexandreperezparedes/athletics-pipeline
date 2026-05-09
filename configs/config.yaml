@@ -7,12 +7,14 @@ paths:
   # Bronze: Raw data as-is from source
   bronze: "data/bronze"
 
-  # Silver: Validated and cleaned data
-  silver: "data/silver"
-
-  # Gold: Enriched and business-ready data
-  gold: "data/gold"
-
   # Support directories
-  sample: "data/sample"
+  sample: "data/export/sample"
   logs: "logs"
+
+# Export profile: selects which export destination to use (sample or real)
+export_profile: real
+
+# Export destination paths by profile
+exports:
+  sample: "data/export/sample"
+  real: "data/export/real"

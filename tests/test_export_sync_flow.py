@@ -1,0 +1,255 @@
+"""Tests for export sync flow."""
+
+from pathlib import Path
+
+import pytest
+
+from src.orchestration.flows.export_sync import etl as export_sync
+
+ExportSyncFlow = export_sync.ExportSyncFlow
+_find_flat_export_file = export_sync._find_flat_export_file
+SYNC_MAPPING = export_sync.SYNC_MAPPING
+
+
+class TestFindFlatExportFile:
+    def test_finds_flat_json_in_profile_root(self, tmp_path):
+        profile_root = tmp_path / "data" / "sample"
+        profile_root.mkdir(parents=True)
+        (profile_root / "athletes.json").write_text('[{"id": 1}]', encoding="utf-8")
+
+        result = _find_flat_export_file(str(profile_root), "athletes.json")
+
+        assert result is not None
+        assert result.endswith("athletes.json")
+
+    def test_returns_none_when_flat_json_missing(self, tmp_path):
+        profile_root = tmp_path / "data" / "sample"
+        profile_root.mkdir(parents=True)
+
+        result = _find_flat_export_file(str(profile_root), "athletes.json")
+
+        assert result is None
+
+
+class TestSyncMapping:
+    """Test sync mapping constants."""
+
+    def test_athletes_maps_to_athletes_json(self):
+        """athletes entity should sync to athletes.json."""
+        key = ("athletes", "athletes.json")
+        assert SYNC_MAPPING[key] == "athletes.json"
+
+    def test_sprint_trials_maps_to_sprint_trials_json(self):
+        """sprint_trials entity should sync to sprint_trials.json."""
+        key = ("sprint_trials", "sprint_trials.json")
+        assert SYNC_MAPPING[key] == "sprint_trials.json"
+
+    def test_adr_encoder_maps_to_adr_encoder_json(self):
+        """adr/encoder_sessions should map to adr_encoder.json."""
+        key = ("adr/encoder_sessions", "adr_encoder.json")
+        assert SYNC_MAPPING[key] == "adr_encoder.json"
+
+    def test_adr_jumping_maps_to_adr_jumping_json(self):
+        """adr/jumping_sessions should map to adr_jumping.json."""
+        key = ("adr/jumping_sessions", "adr_jumping.json")
+        assert SYNC_MAPPING[key] == "adr_jumping.json"
+
+
+class TestExportSyncFlowRun:
+    """Test the full run method behavior."""
+
+    def _seed_exports(self, profile_dir, entities):
+        for file_name in entities:
+            (profile_dir / file_name).write_text('[{"id": 1}]', encoding="utf-8")
+
+    def _set_exports_config(self, monkeypatch, profile_dir):
+        monkeypatch.setattr(
+            export_sync.config,
+            "_pipeline_config",
+            {
+                "export_profile": "sample",
+                "exports": {"sample": str(profile_dir), "real": str(profile_dir)},
+                "paths": {},
+            },
+        )
+
+    def test_syncs_all_mapped_entities(self, tmp_path, monkeypatch):
+        """Should attempt to sync all entities in SYNC_MAPPING."""
+        profile_dir = tmp_path / "data" / "sample"
+        profile_dir.mkdir(parents=True)
+        self._seed_exports(profile_dir, [
+            "athletes.json",
+            "sprint_trials.json",
+            "adr_encoder.json",
+            "adr_jumping.json",
+        ])
+        monkeypatch.setattr(export_sync, "_project_root", lambda: tmp_path / "repo")
+        self._set_exports_config(monkeypatch, profile_dir)
+
+        flow = ExportSyncFlow()
+        results = flow.run(profile="sample")
+
+        assert "athletes" in results
+        assert "sprint_trials" in results
+        assert "adr/encoder_sessions" in results
+        assert "adr/jumping_sessions" in results
+
+    def test_fails_when_source_dir_missing(self, tmp_path, monkeypatch):
+        """Should fail when export directory doesn't exist."""
+        profile_dir = tmp_path / "data" / "real"
+        monkeypatch.setattr(export_sync, "_project_root", lambda: tmp_path / "repo")
+        self._set_exports_config(monkeypatch, profile_dir)
+
+        flow = ExportSyncFlow()
+
+        with pytest.raises(ValueError) as exc_info:
+            flow.run(profile="real")
+
+        assert "error" in str(exc_info.value).lower() or "not found" in str(exc_info.value).lower()
+
+    def test_sync_writes_to_website_data(self, tmp_path, monkeypatch):
+        """Sync should write files to website/data directory (implicitly tested via successful sync)."""
+        profile_dir = tmp_path / "data" / "sample"
+        profile_dir.mkdir(parents=True)
+        self._seed_exports(profile_dir, [
+            "athletes.json",
+            "sprint_trials.json",
+            "adr_encoder.json",
+            "adr_jumping.json",
+        ])
+        monkeypatch.setattr(export_sync, "_project_root", lambda: tmp_path / "repo")
+        self._set_exports_config(monkeypatch, profile_dir)
+
+        flow = ExportSyncFlow()
+        results = flow.run(profile="sample")
+
+        assert len(results) == 4
+        for entity_name in results:
+            assert entity_name in ["athletes", "sprint_trials", "adr/encoder_sessions", "adr/jumping_sessions"]
+
+    def test_run_writes_to_repo_anchored_website_data_when_cwd_changes(self, tmp_path, monkeypatch):
+        repo_root = tmp_path / "repo"
+        profile_dir = repo_root / "data" / "sample"
+        profile_dir.mkdir(parents=True)
+        self._seed_exports(profile_dir, ["athletes.json"])
+
+        off_root = tmp_path / "other_cwd"
+        off_root.mkdir()
+        monkeypatch.chdir(off_root)
+        monkeypatch.setattr(export_sync, "_project_root", lambda: repo_root)
+        self._set_exports_config(monkeypatch, profile_dir)
+        monkeypatch.setattr(export_sync, "SYNC_MAPPING", {("athletes", "athletes.json"): "athletes.json"})
+
+        flow = ExportSyncFlow()
+        results = flow.run(profile="sample")
+
+        assert results["athletes"] == str(repo_root / "website" / "data" / "athletes.json")
+        assert (repo_root / "website" / "data" / "athletes.json").exists()
+        assert not (off_root / "website" / "data" / "athletes.json").exists()
+
+    def test_run_resolves_relative_export_dir_from_project_root(self, tmp_path, monkeypatch):
+        repo_root = tmp_path / "repo"
+        profile_dir = repo_root / "data" / "export" / "sample"
+        profile_dir.mkdir(parents=True)
+        self._seed_exports(profile_dir, ["athletes.json"])
+
+        off_root = tmp_path / "other_cwd"
+        off_root.mkdir()
+        monkeypatch.chdir(off_root)
+        monkeypatch.setattr(export_sync, "_project_root", lambda: repo_root)
+        monkeypatch.setattr(
+            export_sync.config,
+            "_pipeline_config",
+            {
+                "export_profile": "sample",
+                "exports": {"sample": str(Path("data") / "export" / "sample")},
+                "paths": {},
+            },
+        )
+        monkeypatch.setattr(export_sync, "SYNC_MAPPING", {("athletes", "athletes.json"): "athletes.json"})
+
+        flow = ExportSyncFlow()
+        results = flow.run(profile="sample")
+
+        assert results["athletes"] == str(repo_root / "website" / "data" / "athletes.json")
+        assert (repo_root / "website" / "data" / "athletes.json").exists()
+        assert not (off_root / "website" / "data" / "athletes.json").exists()
+
+    def test_run_export_sync_does_not_write_anything_if_one_source_missing(self, tmp_path, monkeypatch):
+        repo_root = tmp_path / "repo"
+        profile_dir = repo_root / "data" / "sample"
+        profile_dir.mkdir(parents=True)
+        self._seed_exports(profile_dir, ["athletes.json"])
+
+        monkeypatch.setattr(export_sync, "_project_root", lambda: repo_root)
+        self._set_exports_config(monkeypatch, profile_dir)
+        monkeypatch.setattr(
+            export_sync,
+            "SYNC_MAPPING",
+            {
+                ("athletes", "athletes.json"): "athletes.json",
+                ("sprint_trials", "sprint_trials.json"): "sprint_trials.json",
+            },
+        )
+
+        flow = ExportSyncFlow()
+
+        with pytest.raises(ValueError):
+            flow.run(profile="sample")
+
+        assert not (repo_root / "website" / "data" / "athletes.json").exists()
+        assert not (repo_root / "website" / "data" / "sprint_trials.json").exists()
+
+    def test_run_does_not_leave_partial_outputs_when_a_write_fails(self, tmp_path, monkeypatch):
+        repo_root = tmp_path / "repo"
+        profile_dir = repo_root / "data" / "sample"
+        profile_dir.mkdir(parents=True)
+        self._seed_exports(profile_dir, ["athletes.json", "sprint_trials.json"])
+
+        monkeypatch.setattr(export_sync, "_project_root", lambda: repo_root)
+        self._set_exports_config(monkeypatch, profile_dir)
+        monkeypatch.setattr(
+            export_sync,
+            "SYNC_MAPPING",
+            {
+                ("athletes", "athletes.json"): "athletes.json",
+                ("sprint_trials", "sprint_trials.json"): "sprint_trials.json",
+            },
+        )
+
+        original_copyfile = export_sync.shutil.copyfile
+        call_count = {"value": 0}
+
+        def boom_on_second_copyfile(*args, **kwargs):
+            call_count["value"] += 1
+            if call_count["value"] == 2:
+                raise RuntimeError("simulated upload failure")
+            return original_copyfile(*args, **kwargs)
+
+        monkeypatch.setattr(export_sync.shutil, "copyfile", boom_on_second_copyfile)
+
+        flow = ExportSyncFlow()
+
+        with pytest.raises(RuntimeError):
+            flow.run(profile="sample")
+
+        website_dir = repo_root / "website" / "data"
+        assert not (website_dir / "athletes.json").exists()
+        assert not (website_dir / "sprint_trials.json").exists()
+
+    def test_copies_source_bytes_without_transforming(self, tmp_path, monkeypatch):
+        repo_root = tmp_path / "repo"
+        profile_dir = repo_root / "data" / "sample"
+        profile_dir.mkdir(parents=True)
+        source_content = '{"id":1}\n{"id":2}\n'
+        (profile_dir / "athletes.json").write_text(source_content, encoding="utf-8")
+
+        monkeypatch.setattr(export_sync, "_project_root", lambda: repo_root)
+        self._set_exports_config(monkeypatch, profile_dir)
+        monkeypatch.setattr(export_sync, "SYNC_MAPPING", {("athletes", "athletes.json"): "athletes.json"})
+
+        flow = ExportSyncFlow()
+        flow.run(profile="sample")
+
+        target = repo_root / "website" / "data" / "athletes.json"
+        assert target.read_text(encoding="utf-8") == source_content
