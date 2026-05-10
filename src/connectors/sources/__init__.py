@@ -5,6 +5,7 @@ from .delta import DeltaConnector
 from .json import JsonConnector
 from .rest_api import RestApiConnector
 from .firebase import FirebaseConnector
+from .rfea_ranking import RfeaRankingConnector
 
 __all__ = [
     "SourceConnector",
@@ -14,4 +15,5 @@ __all__ = [
     "JsonConnector",
     "RestApiConnector",
     "FirebaseConnector",
+    "RfeaRankingConnector",
 ]

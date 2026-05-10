@@ -5,6 +5,7 @@ from .sources import (
     DeltaConnector,
     JsonConnector,
     FirebaseConnector,
+    RfeaRankingConnector,
 )
 from .sinks import (
     SinkConnector,

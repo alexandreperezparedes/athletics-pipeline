@@ -103,6 +103,51 @@ SILVER_TABLES: dict[str, str] = {
         power_w        DOUBLE,
         _updated_at    STRING NOT NULL
     """,
+    "silver.rfea_ranking": """
+        rfea_athlete_id   STRING,
+        athlete_name      STRING,
+        event_key         STRING,
+        event_name        STRING,
+        event_variant     STRING,
+        season            STRING,
+        style_code        STRING,
+        style_name        STRING,
+        main_category     STRING,
+        category_key      STRING,
+        category_name     STRING,
+        master_category   STRING,
+        gender_key        STRING,
+        gender_name       STRING,
+        sector_key        STRING,
+        sector_name       STRING,
+        performance_mark  STRING,
+        reaction_time     STRING,
+        wind              STRING,
+        birth_date        DATE,
+        country           STRING,
+        federation        STRING,
+        club              STRING,
+        championship      STRING,
+        position          INT,
+        city              STRING,
+        event_date        DATE,
+        source_url        STRING,
+        page_number       INT,
+        filters           STRING,
+        fetched_at        STRING,
+        scope_key         STRING,
+        row_hash          STRING,
+        _updated_at       STRING NOT NULL
+    """,
+    "silver.rfea_ranking_state": """
+        scope_key       STRING,
+        last_page       INT,
+        last_seen_hash  STRING,
+        last_crawled_at STRING,
+        status          STRING,
+        error_count     INT,
+        _updated_at     STRING NOT NULL
+    """,
 }
 
 
@@ -207,6 +252,22 @@ GOLD_TABLES: dict[str, str] = {
         profile_quality STRING,
         est_1rm_kg      DOUBLE,
         athlete_id      INT
+    """,
+    "gold.rfea_ranking": """
+        athlete_id        INT,
+        athlete_name      STRING,
+        event_name        STRING,
+        performance_mark  STRING,
+        reaction_time     STRING,
+        wind              STRING,
+        birth_date        DATE,
+        country           STRING,
+        federation        STRING,
+        club              STRING,
+        championship      STRING,
+        position          INT,
+        city              STRING,
+        event_date        DATE
     """,
 }
 
