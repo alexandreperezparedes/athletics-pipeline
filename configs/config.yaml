@@ -20,4 +20,6 @@ exports:
   real: "data/export/real"
 
 rfea_ranking:
+  # Reuse cached ranking filter scopes for the current season.
+  # Past seasons reuse cached filters automatically; current season refreshes by default.
   reuse_filters: false
