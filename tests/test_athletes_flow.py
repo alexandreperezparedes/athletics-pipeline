@@ -16,6 +16,7 @@ def reset_athlete_tables():
     """Drop derived tables and the ingestion log between tests so each test
     starts from a clean slate (hash-dedup would otherwise skip re-ingest)."""
     from src.utils.config import config
+
     spark = config.get_spark()
     spark.sql("DROP TABLE IF EXISTS silver.athletes")
     spark.sql("DROP TABLE IF EXISTS gold.athletes")
@@ -34,15 +35,42 @@ def tmp_raw_csv(tmp_path):
     raw_dir.mkdir(parents=True)
     csv_path = raw_dir / "athletes.csv"
     rows = [
-        {"id": "1", "name_viz": "Alex", "full_name": "Alex Smith",
-         "name": "Alex", "lastname": "Smith", "gender_short": "F",
-         "gender": "Female", "year": "2000", "profile": "Jumper", "aliases": "ali smith"},
-        {"id": "2", "name_viz": "Maria", "full_name": "Maria García",
-         "name": "Maria", "lastname": "García", "gender_short": "F",
-         "gender": "Female", "year": "2001", "profile": "Sprinter", "aliases": "mari g|maru"},
-        {"id": "3", "name_viz": "Sam", "full_name": "Sam",
-         "name": "Sam", "lastname": "", "gender_short": "M",
-         "gender": "Male", "year": "", "profile": "Jumper", "aliases": ""},
+        {
+            "id": "1",
+            "name_viz": "Alex",
+            "full_name": "Alex Smith",
+            "name": "Alex",
+            "lastname": "Smith",
+            "gender_short": "F",
+            "gender": "Female",
+            "year": "2000",
+            "profile": "Jumper",
+            "aliases": "ali smith",
+        },
+        {
+            "id": "2",
+            "name_viz": "Maria",
+            "full_name": "Maria García",
+            "name": "Maria",
+            "lastname": "García",
+            "gender_short": "F",
+            "gender": "Female",
+            "year": "2001",
+            "profile": "Sprinter",
+            "aliases": "mari g|maru",
+        },
+        {
+            "id": "3",
+            "name_viz": "Sam",
+            "full_name": "Sam",
+            "name": "Sam",
+            "lastname": "",
+            "gender_short": "M",
+            "gender": "Male",
+            "year": "",
+            "profile": "Jumper",
+            "aliases": "",
+        },
     ]
     fieldnames = list(rows[0].keys())
     with csv_path.open("w", encoding="utf-8", newline="") as f:
@@ -61,7 +89,9 @@ class TestAthletesFlowBronze:
             bronze_base=str(tmp_raw_csv / "bronze"),
         )
         bronze_dir = tmp_raw_csv / "bronze" / "athletes"
-        partitions = [p for p in bronze_dir.iterdir() if p.is_dir() and p.name.startswith("partition=")]
+        partitions = [
+            p for p in bronze_dir.iterdir() if p.is_dir() and p.name.startswith("partition=")
+        ]
         assert len(partitions) == 1
         files = list(partitions[0].iterdir())
         assert any(f.name == "athletes.csv" for f in files)
@@ -83,14 +113,29 @@ class TestAthletesFlowSilver:
 
         rows = silver.filter(sf.col("athlete_id") == 1).collect()
         normalized = sorted(r["alias_normalized"] for r in rows)
-        assert "alex" in normalized
-        assert "alex smith" in normalized
-        assert "smith" in normalized
-        assert "ali smith" in normalized
+        assert normalized == ["alex smith", "ali smith"]
 
         sam = silver.filter(sf.col("athlete_id") == 3).collect()
         sam_normalized = sorted({r["alias_normalized"] for r in sam})
         assert sam_normalized == ["sam"]
+
+    def test_silver_does_not_map_name_components(self, tmp_raw_csv):
+        from src.utils.config import config
+
+        flow = AthletesFlow()
+        flow.run(
+            layers=["bronze", "silver"],
+            raw_base=str(tmp_raw_csv / "raw"),
+            bronze_base=str(tmp_raw_csv / "bronze"),
+        )
+        silver = config.get_spark().table("silver.athletes")
+
+        component_aliases = (
+            silver.filter(sf.col("alias_normalized").isin("alex", "smith", "maria", "garcia"))
+            .select("alias_normalized")
+            .collect()
+        )
+        assert component_aliases == []
 
     def test_silver_multi_alias_pipe_separated_explodes_correctly(self, tmp_raw_csv):
         from src.utils.config import config
@@ -105,8 +150,8 @@ class TestAthletesFlowSilver:
 
         rows = (
             silver.filter(sf.col("athlete_id") == 2)
-                  .filter(sf.col("alias_source") == "aliases")
-                  .collect()
+            .filter(sf.col("alias_source") == "aliases")
+            .collect()
         )
         aliases_only = sorted(r["alias_normalized"] for r in rows)
         assert aliases_only == ["mari g", "maru"]
@@ -144,10 +189,7 @@ class TestAthletesFlowGold:
 
 class TestCascade:
     def test_athletes_registers_rfea_ranking_gold_cascade(self):
-        factories = {
-            dependant.flow_factory: dependant
-            for dependant in AthletesFlow.dependants
-        }
+        factories = {dependant.flow_factory: dependant for dependant in AthletesFlow.dependants}
 
         assert AthletesFlow._rfea_ranking_factory in factories
         assert factories[AthletesFlow._rfea_ranking_factory].triggered_by_layer == "silver"
@@ -168,8 +210,8 @@ class TestCascade:
 
         fake_dependants = [
             Dependant(lambda: FakeFlow("sprint_trials"), "silver", ["gold"]),
-            Dependant(lambda: FakeFlow("adr"),           "silver", ["gold"]),
-            Dependant(lambda: FakeFlow("rfea_ranking"),  "silver", ["gold"]),
+            Dependant(lambda: FakeFlow("adr"), "silver", ["gold"]),
+            Dependant(lambda: FakeFlow("rfea_ranking"), "silver", ["gold"]),
         ]
         monkeypatch.setattr(AthletesFlow, "dependants", fake_dependants)
 
@@ -199,7 +241,8 @@ class TestCascade:
                 invocations.append(kwargs)
 
         monkeypatch.setattr(
-            AthletesFlow, "dependants",
+            AthletesFlow,
+            "dependants",
             [Dependant(lambda: FakeFlow(), "silver", ["gold"])],
         )
 
