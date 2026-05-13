@@ -150,7 +150,6 @@ class AdrFlow(BaseFlow):
         export_profile: Optional[str] = None,
         emit_metrics: bool = True,
     ) -> Dict[str, Dict[str, Any]]:
-        _ = emit_metrics
         _user        = user     or os.environ.get("adr_user", "")
         _password    = password or os.environ.get("adr_password", "")
         _collections = collections or list(ADR_STEPS)
@@ -194,6 +193,16 @@ class AdrFlow(BaseFlow):
                 f"[adr] export summary: exported={exported_collections} skipped={skipped_exports}"
             )
 
+        self.publish_run_summary(
+            title="adr run summary",
+            details={
+                "collections": sorted(_collections),
+                "layers": sorted(_layers),
+                "export": export,
+                "export_profile": export_profile or config.export_profile,
+            },
+            emit_metrics=emit_metrics,
+        )
         return results
 
     def add_subparser(self, sub: Any) -> None:

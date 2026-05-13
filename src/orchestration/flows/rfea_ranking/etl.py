@@ -350,7 +350,6 @@ class RfeaRankingFlow(BaseFlow):
         export_profile: Optional[str] = None,
         emit_metrics: bool = True,
     ) -> Dict[str, Any]:
-        _ = emit_metrics
         _layers = set(layers or ALL_LAYERS)
         _seasons = seasons or []
         bronze_path = silver_df = gold_df = None
@@ -378,6 +377,15 @@ class RfeaRankingFlow(BaseFlow):
         if export and gold_df is not None and not gold_df.isEmpty():
             self.task_export(gold_df, "rfea_ranking.json", export_profile)
 
+        self.publish_run_summary(
+            title="rfea_ranking run summary",
+            details={
+                "layers": sorted(_layers),
+                "export": export,
+                "export_profile": export_profile or config.export_profile,
+            },
+            emit_metrics=emit_metrics,
+        )
         return {"bronze": bronze_path, "silver": silver_df, "gold": gold_df}
 
     def add_subparser(self, sub: Any) -> None:

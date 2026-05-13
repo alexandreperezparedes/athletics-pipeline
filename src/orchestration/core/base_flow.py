@@ -4,7 +4,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .builder import _wrap_as_task, _wrap_as_flow, PREFECT_AVAILABLE
 from ...utils.config import config
@@ -108,6 +108,26 @@ class BaseFlow(ABC):
             export_dir = _project_root() / export_dir
 
         return str(export_dir / export_filename)
+
+    def publish_run_summary(
+        self,
+        *,
+        title: str,
+        details: Dict[str, Any],
+        emit_metrics: bool = True,
+    ) -> None:
+        if not emit_metrics:
+            return
+        from .runtime import publish_markdown_artifact
+
+        lines = [f"# {title}", ""]
+        for key, value in details.items():
+            lines.append(f"- **{key}:** `{value}`")
+        publish_markdown_artifact(
+            key=f"{self.name.replace('_', '-')}-run-summary",
+            markdown="\n".join(lines),
+            description=f"{self.name} run summary",
+        )
 
     def _cascade(self, layers: Optional[List[str]]) -> None:
         if not self.dependants:

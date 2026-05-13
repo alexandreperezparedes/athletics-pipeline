@@ -149,7 +149,6 @@ class AthletesFlow(BaseFlow):
         raw_base: Optional[str] = None,
         bronze_base: Optional[str] = None,
     ) -> Dict[str, Any]:
-        _ = emit_metrics
         _layers = set(layers or ALL_LAYERS)
         bronze_paths = silver_df = gold_df = None
 
@@ -166,6 +165,15 @@ class AthletesFlow(BaseFlow):
             self.task_export(gold_df, EXPORT_FILENAMES["athletes"], export_profile)
 
         logger.info(f"[athletes] layers {sorted(_layers)} complete")
+        self.publish_run_summary(
+            title="athletes run summary",
+            details={
+                "layers": sorted(_layers),
+                "export": export,
+                "export_profile": export_profile or config.export_profile,
+            },
+            emit_metrics=emit_metrics,
+        )
         return {"bronze": bronze_paths, "silver": silver_df, "gold": gold_df}
 
     def add_subparser(self, sub: Any) -> None:

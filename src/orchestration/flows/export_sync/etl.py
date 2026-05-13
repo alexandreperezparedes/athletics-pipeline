@@ -69,7 +69,6 @@ class ExportSyncFlow(BaseFlow):
         Raises:
             ValueError: If any required export source is missing
         """
-        _ = emit_metrics
         results: Dict[str, str] = {}
         errors: List[str] = []
         plans: List[Tuple[str, Path, str]] = []
@@ -127,6 +126,11 @@ class ExportSyncFlow(BaseFlow):
                 shutil.rmtree(staged_dir, ignore_errors=True)
 
         logger.info(f"[export-sync] profile={profile}: synced {len(results)} entities to {website_data_dir}")
+        self.publish_run_summary(
+            title="export-sync run summary",
+            details={"profile": profile, "synced": sorted(results)},
+            emit_metrics=emit_metrics,
+        )
         return results
 
     def add_subparser(self, sub: Any) -> None:
