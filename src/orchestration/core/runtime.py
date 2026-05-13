@@ -28,8 +28,11 @@ def publish_markdown_artifact(
     if not PREFECT_AVAILABLE:
         return
     try:
+        from prefect.context import FlowRunContext, TaskRunContext  # type: ignore
         from prefect.artifacts import create_markdown_artifact  # type: ignore
     except Exception:
+        return
+    if FlowRunContext.get() is None and TaskRunContext.get() is None:
         return
     create_markdown_artifact(
         key=key,
