@@ -35,16 +35,36 @@ class _ImmediateFuture:
         return self._result
 
 
+def _prefect_context_active() -> bool:
+    if not PREFECT_AVAILABLE:
+        return False
+    try:
+        from prefect.context import FlowRunContext, TaskRunContext  # type: ignore
+    except Exception:
+        return False
+    return FlowRunContext.get() is not None or TaskRunContext.get() is not None
+
+
 class TaskWrapper:
-    def __init__(self, task: Callable, is_prefect: bool) -> None:
+    def __init__(
+        self,
+        task: Callable,
+        is_prefect: bool,
+        raw_task: Optional[Callable] = None,
+    ) -> None:
         self._task = task
+        self._raw_task = raw_task or task
         self._is_prefect = is_prefect
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        if self._is_prefect and not _prefect_context_active():
+            return self._raw_task(*args, **kwargs)
         return self._task(*args, **kwargs)
 
     def submit(self, *args: Any, **kwargs: Any) -> Any:
         if self._is_prefect:
+            if not _prefect_context_active():
+                return _ImmediateFuture(self._raw_task(*args, **kwargs))
             return self._task.submit(*args, **kwargs)
         return _ImmediateFuture(self._task(*args, **kwargs))
 
@@ -74,7 +94,7 @@ class BaseFlow(ABC):
         clean_name = fn.__name__.lstrip("_")
         name = task_name or f"{self.name}_{clean_name}"
         wrapped = _wrap_as_task(fn, name=name)
-        return TaskWrapper(wrapped, is_prefect=PREFECT_AVAILABLE)
+        return TaskWrapper(wrapped, is_prefect=PREFECT_AVAILABLE, raw_task=fn)
 
     @abstractmethod
     def run(self, **kwargs: Any) -> Any: ...
@@ -83,7 +103,10 @@ class BaseFlow(ABC):
     def add_subparser(self, sub: Any) -> None: ...
 
     def __call__(self, **kwargs: Any) -> Any:
-        result = self._flow(**kwargs)
+        if PREFECT_AVAILABLE and not _prefect_context_active():
+            result = self.run(**kwargs)
+        else:
+            result = self._flow(**kwargs)
         self._cascade(kwargs.get("layers"))
         return result
 
