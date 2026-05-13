@@ -173,7 +173,7 @@ class AdrFlow(BaseFlow):
                 silver_df = self.task_silver(collection, date)
 
             if "gold" in _layers:
-                source = silver_df if silver_df is not None else config.get_spark().table(f"silver.adr_{collection}")
+                source = config.get_spark().table(f"silver.adr_{collection}")
                 gold_df = self.task_gold(source, collection)
 
             if export and gold_df is not None and not gold_df.isEmpty():

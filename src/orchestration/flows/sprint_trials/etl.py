@@ -243,7 +243,7 @@ class SprintTrialsFlow(BaseFlow):
             silver_df = self.task_silver(date)
 
         if "gold" in _layers:
-            source = silver_df if silver_df is not None else config.get_spark().table("silver.sprint_trials")
+            source = config.get_spark().table("silver.sprint_trials")
             gold_df = self.task_gold(source)
 
         if export and gold_df is not None and not getattr(gold_df, "isEmpty", lambda: gold_df.rdd.isEmpty())():

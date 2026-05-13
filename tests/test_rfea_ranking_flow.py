@@ -54,11 +54,11 @@ def test_rfea_flow_cli_parses_new_flags(monkeypatch):
 
     captured = {}
 
-    def fake_run(**kwargs):
+    def fake_run(self, **kwargs):
         captured.update(kwargs)
         return {"bronze": None, "silver": None, "gold": None}
 
-    monkeypatch.setattr(flow, "run", fake_run)
+    monkeypatch.setattr(type(flow), "__call__", fake_run)
     code = flow._run_from_args(args)
     assert code == 0
     assert captured["mode"] == "season"
@@ -79,11 +79,11 @@ def test_rfea_flow_cli_default_includes_foreign(monkeypatch):
 
     captured = {}
 
-    def fake_run(**kwargs):
+    def fake_run(self, **kwargs):
         captured.update(kwargs)
         return {"bronze": None, "silver": None, "gold": None}
 
-    monkeypatch.setattr(flow, "run", fake_run)
+    monkeypatch.setattr(type(flow), "__call__", fake_run)
     code = flow._run_from_args(args)
     assert code == 0
     assert captured["include_foreign"] is True
@@ -98,11 +98,11 @@ def test_rfea_flow_cli_parses_resume_flag(monkeypatch):
 
     captured = {}
 
-    def fake_run(**kwargs):
+    def fake_run(self, **kwargs):
         captured.update(kwargs)
         return {"bronze": None, "silver": None, "gold": None}
 
-    monkeypatch.setattr(flow, "run", fake_run)
+    monkeypatch.setattr(type(flow), "__call__", fake_run)
     code = flow._run_from_args(args)
     assert code == 0
     assert captured["resume"] is True
@@ -119,11 +119,11 @@ def test_rfea_flow_cli_parses_reuse_filters_flag(monkeypatch):
 
     captured = {}
 
-    def fake_run(**kwargs):
+    def fake_run(self, **kwargs):
         captured.update(kwargs)
         return {"bronze": None, "silver": None, "gold": None}
 
-    monkeypatch.setattr(flow, "run", fake_run)
+    monkeypatch.setattr(type(flow), "__call__", fake_run)
     code = flow._run_from_args(args)
     assert code == 0
     assert captured["reuse_filters"] is True
@@ -140,11 +140,11 @@ def test_rfea_flow_cli_parses_max_pages_flag(monkeypatch):
 
     captured = {}
 
-    def fake_run(**kwargs):
+    def fake_run(self, **kwargs):
         captured.update(kwargs)
         return {"bronze": None, "silver": None, "gold": None}
 
-    monkeypatch.setattr(flow, "run", fake_run)
+    monkeypatch.setattr(type(flow), "__call__", fake_run)
     code = flow._run_from_args(args)
     assert code == 0
     assert captured["max_pages"] == 1
@@ -606,7 +606,9 @@ def test_run_exports_gold_as_json_array(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(flow, "task_gold", lambda df: gold_df)
     monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.JSONSink", lambda: FakeSink())
     monkeypatch.setattr(
-        flow, "resolve_export_destination", lambda filename: str(tmp_path / filename)
+        flow,
+        "resolve_export_destination",
+        lambda filename, profile=None: str(tmp_path / filename),
     )
 
     result = flow.run(layers=["silver", "gold"], export=True)

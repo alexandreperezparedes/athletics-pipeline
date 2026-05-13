@@ -373,11 +373,7 @@ class RfeaRankingFlow(BaseFlow):
         if "silver" in _layers:
             silver_df = self.task_silver(date)
         if "gold" in _layers:
-            source = (
-                silver_df
-                if silver_df is not None
-                else config.get_spark().table("silver.rfea_ranking")
-            )
+            source = config.get_spark().table("silver.rfea_ranking")
             gold_df = self.task_gold(source)
         if export and gold_df is not None and not gold_df.isEmpty():
             self.task_export(gold_df, "rfea_ranking.json", export_profile)
