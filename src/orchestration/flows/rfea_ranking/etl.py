@@ -447,7 +447,7 @@ class RfeaRankingFlow(BaseFlow):
 
     def _run_from_args(self, args: argparse.Namespace) -> int:
         seasons = [s.strip() for s in (args.season or "").split(",") if s.strip()]
-        self.run(
+        self(
             layers=args.layers,
             mode=args.mode,
             seasons=seasons,

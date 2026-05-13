@@ -193,7 +193,7 @@ class AdrFlow(BaseFlow):
         p.set_defaults(func=self._run_from_args)
 
     def _run_from_args(self, args: argparse.Namespace) -> int:
-        self.run(
+        self(
             collections=args.collections,
             layers=args.layers,
             date=args.date,

@@ -138,7 +138,7 @@ class ExportSyncFlow(BaseFlow):
         p.set_defaults(func=self._run_from_args)
 
     def _run_from_args(self, args: argparse.Namespace) -> int:
-        self.run(profile=args.profile)
+        self(profile=args.profile)
         return 0
 
 
