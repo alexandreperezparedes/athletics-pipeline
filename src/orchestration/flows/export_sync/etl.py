@@ -57,7 +57,7 @@ class ExportSyncFlow(BaseFlow):
     def __init__(self) -> None:
         super().__init__()
 
-    def run(self, profile: str) -> Dict[str, Any]:
+    def run(self, profile: str, emit_metrics: bool = True) -> Dict[str, Any]:
         """Sync exports from profile to website data directory.
 
         Args:
@@ -69,6 +69,7 @@ class ExportSyncFlow(BaseFlow):
         Raises:
             ValueError: If any required export source is missing
         """
+        _ = emit_metrics
         results: Dict[str, str] = {}
         errors: List[str] = []
         plans: List[Tuple[str, Path, str]] = []

@@ -96,6 +96,7 @@ class RfeaRankingFlow(BaseFlow):
         self.task_bronze = self.make_task(self._ingest, task_name="rfea_ranking_bronze")
         self.task_silver = self.make_task(self._silver, task_name="rfea_ranking_silver")
         self.task_gold = self.make_task(self._gold, task_name="rfea_ranking_gold")
+        self.task_export = self.make_task(self._export_gold, task_name="rfea_ranking_export")
 
     def _ingest(
         self,
@@ -315,6 +316,20 @@ class RfeaRankingFlow(BaseFlow):
         DeltaSink().run(df, table="gold.rfea_ranking", mode="overwrite")
         return df
 
+    def _export_gold(
+        self,
+        df: Any,
+        export_filename: str,
+        export_profile: Optional[str] = None,
+    ) -> str:
+        dest = self.resolve_export_destination(export_filename, profile=export_profile)
+        JSONSink().run(df, dest, partitions=None, format="json")
+        logger.info(
+            f"[rfea_ranking] exported Gold to JSON: {dest} "
+            f"(profile={export_profile or config.export_profile})"
+        )
+        return dest
+
     def run(
         self,
         layers: Optional[List[str]] = None,
@@ -332,7 +347,10 @@ class RfeaRankingFlow(BaseFlow):
         reuse_filters: Optional[bool] = None,
         date: Optional[str] = None,
         export: bool = False,
+        export_profile: Optional[str] = None,
+        emit_metrics: bool = True,
     ) -> Dict[str, Any]:
+        _ = emit_metrics
         _layers = set(layers or ALL_LAYERS)
         _seasons = seasons or []
         bronze_path = silver_df = gold_df = None
@@ -362,8 +380,7 @@ class RfeaRankingFlow(BaseFlow):
             )
             gold_df = self.task_gold(source)
         if export and gold_df is not None and not gold_df.isEmpty():
-            dest = self.resolve_export_destination("rfea_ranking.json")
-            JSONSink().run(gold_df, dest, partitions=None, format="json")
+            self.task_export(gold_df, "rfea_ranking.json", export_profile)
 
         return {"bronze": bronze_path, "silver": silver_df, "gold": gold_df}
 

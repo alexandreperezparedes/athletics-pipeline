@@ -62,6 +62,7 @@ class AdrFlow(BaseFlow):
         self.task_bronze = self.make_task(self._ingest, task_name="adr_bronze")
         self.task_silver = self.make_task(self._silver, task_name="adr_silver")
         self.task_gold   = self.make_task(self._gold,   task_name="adr_gold")
+        self.task_export = self.make_task(self._export_collection, task_name="adr_export_collection")
 
     def _ingest(self, collection: str, user: str, password: str) -> str:
         source_collection = ADR_STEPS[collection]["source_collection"]
@@ -120,6 +121,24 @@ class AdrFlow(BaseFlow):
         logger.info(f"[{collection}] Gold: {df.count()} rows")
         return df
 
+    def _export_collection(
+        self,
+        df: Any,
+        collection: str,
+        export_profile: Optional[str] = None,
+    ) -> Optional[str]:
+        export_filename = EXPORT_FILENAMES.get(collection)
+        if export_filename is None:
+            logger.info(f"[{collection}] export skipped: no canonical export mapping")
+            return None
+        dest = self.resolve_export_destination(export_filename, profile=export_profile)
+        JSONSink().run(df, dest, partitions=None, format="json")
+        logger.info(
+            f"[{collection}] exported Gold to JSON: {dest} "
+            f"(profile={export_profile or config.export_profile})"
+        )
+        return dest
+
     def run(
         self,
         collections: Optional[List[str]] = None,
@@ -128,7 +147,10 @@ class AdrFlow(BaseFlow):
         layers: Optional[List[str]] = None,
         date: Optional[str] = None,
         export: bool = False,
+        export_profile: Optional[str] = None,
+        emit_metrics: bool = True,
     ) -> Dict[str, Dict[str, Any]]:
+        _ = emit_metrics
         _user        = user     or os.environ.get("adr_user", "")
         _password    = password or os.environ.get("adr_password", "")
         _collections = collections or list(ADR_STEPS)
@@ -155,15 +177,10 @@ class AdrFlow(BaseFlow):
                 gold_df = self.task_gold(source, collection)
 
             if export and gold_df is not None and not gold_df.isEmpty():
-                export_filename = EXPORT_FILENAMES.get(collection)
-                if export_filename is None:
+                if self.task_export(gold_df, collection, export_profile) is None:
                     skipped_exports.append(collection)
-                    logger.info(f"[{collection}] export skipped: no canonical export mapping")
                 else:
-                    dest = self.resolve_export_destination(export_filename)
-                    JSONSink().run(gold_df, dest, partitions=None, format="json")
                     exported_collections.append(collection)
-                    logger.info(f"[{collection}] exported Gold to JSON: {dest} (profile={config.export_profile})")
 
             results[collection] = {
                 "bronze": bronze_path,
