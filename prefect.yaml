@@ -1,0 +1,95 @@
+name: athletics-pipeline
+prefect-version: 3
+
+deployments:
+  - name: "athletes/{{ $ATHLETICS_ENV | default('local') }}"
+    entrypoint: src/orchestration/prefect_deployments.py:athletes
+    work_pool:
+      name: "{{ $ATHLETICS_WORK_POOL | default('athletics-local') }}"
+      work_queue_name: default
+    parameters:
+      layers: null
+      date: null
+      export: false
+      export_profile: "{{ $ATHLETICS_EXPORT_PROFILE | default('real') }}"
+      emit_metrics: true
+    schedules:
+      - cron: "0 6 * * *"
+        timezone: Europe/Madrid
+        active: false
+
+  - name: "sprint-trials/{{ $ATHLETICS_ENV | default('local') }}"
+    entrypoint: src/orchestration/prefect_deployments.py:sprint_trials
+    work_pool:
+      name: "{{ $ATHLETICS_WORK_POOL | default('athletics-local') }}"
+      work_queue_name: default
+    parameters:
+      layers: null
+      date: null
+      export: false
+      export_profile: "{{ $ATHLETICS_EXPORT_PROFILE | default('real') }}"
+      emit_metrics: true
+    schedules:
+      - cron: "30 6 * * *"
+        timezone: Europe/Madrid
+        active: false
+
+  - name: "adr/{{ $ATHLETICS_ENV | default('local') }}"
+    entrypoint: src/orchestration/prefect_deployments.py:adr
+    work_pool:
+      name: "{{ $ATHLETICS_WORK_POOL | default('athletics-local') }}"
+      work_queue_name: default
+    parameters:
+      collections: null
+      user: null
+      password: null
+      layers: null
+      date: null
+      export: false
+      export_profile: "{{ $ATHLETICS_EXPORT_PROFILE | default('real') }}"
+      emit_metrics: true
+    schedules:
+      - cron: "0 7 * * *"
+        timezone: Europe/Madrid
+        active: false
+
+  - name: "rfea-ranking/{{ $ATHLETICS_ENV | default('local') }}"
+    entrypoint: src/orchestration/prefect_deployments.py:rfea_ranking
+    work_pool:
+      name: "{{ $ATHLETICS_WORK_POOL | default('athletics-local') }}"
+      work_queue_name: default
+    parameters:
+      layers: null
+      mode: full
+      seasons: null
+      discovery_mode: ranking
+      search_terms: null
+      max_athletes: 5000
+      max_pages: 100
+      page_size: 4000
+      max_pages_per_scope: 25
+      include_foreign: true
+      all_modes: false
+      resume: false
+      reuse_filters: null
+      date: null
+      export: false
+      export_profile: "{{ $ATHLETICS_EXPORT_PROFILE | default('real') }}"
+      emit_metrics: true
+    schedules:
+      - cron: "0 6 * * 1"
+        timezone: Europe/Madrid
+        active: false
+
+  - name: "export-sync/{{ $ATHLETICS_ENV | default('local') }}"
+    entrypoint: src/orchestration/prefect_deployments.py:export_sync
+    work_pool:
+      name: "{{ $ATHLETICS_WORK_POOL | default('athletics-local') }}"
+      work_queue_name: default
+    parameters:
+      profile: "{{ $ATHLETICS_EXPORT_PROFILE | default('real') }}"
+      emit_metrics: true
+    schedules:
+      - cron: "30 7 * * *"
+        timezone: Europe/Madrid
+        active: false
