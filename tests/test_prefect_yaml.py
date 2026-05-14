@@ -9,24 +9,38 @@ def _prefect_yaml():
 
 def test_prefect_yaml_has_five_deployments():
     data = _prefect_yaml()
-    names = {deployment["name"] for deployment in data["deployments"]}
+    entrypoints = {deployment["entrypoint"] for deployment in data["deployments"]}
 
-    assert names == {
-        "athletes/{{ $ATHLETICS_ENV | default('local') }}",
-        "sprint-trials/{{ $ATHLETICS_ENV | default('local') }}",
-        "adr/{{ $ATHLETICS_ENV | default('local') }}",
-        "rfea-ranking/{{ $ATHLETICS_ENV | default('local') }}",
-        "export-sync/{{ $ATHLETICS_ENV | default('local') }}",
+    assert entrypoints == {
+        "src/orchestration/prefect_deployments.py:athletes",
+        "src/orchestration/prefect_deployments.py:sprint_trials",
+        "src/orchestration/prefect_deployments.py:adr",
+        "src/orchestration/prefect_deployments.py:rfea_ranking",
+        "src/orchestration/prefect_deployments.py:export_sync",
     }
 
 
-def test_prefect_yaml_uses_process_work_pool_env_default():
+def test_prefect_yaml_uses_local_deployment_name_segment():
     data = _prefect_yaml()
     for deployment in data["deployments"]:
-        assert (
-            deployment["work_pool"]["name"]
-            == "{{ $ATHLETICS_WORK_POOL | default('athletics-local') }}"
-        )
+        assert deployment["name"] == "local"
+
+
+def test_prefect_yaml_version_is_string():
+    data = _prefect_yaml()
+
+    assert isinstance(data["prefect-version"], str)
+
+
+def test_prefect_yaml_uses_concrete_local_values_for_no_prompt_deploy():
+    data = _prefect_yaml()
+    for deployment in data["deployments"]:
+        assert "{{" not in deployment["name"]
+        assert deployment["work_pool"]["name"] == "athletics-local"
+
+        for value in deployment.get("parameters", {}).values():
+            if isinstance(value, str):
+                assert "{{" not in value
 
 
 def test_prefect_yaml_schedules_are_paused():

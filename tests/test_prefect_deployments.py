@@ -1,6 +1,23 @@
 from src.orchestration import prefect_deployments as deployments
 
 
+def test_deployment_entrypoints_load_as_prefect_flows():
+    from prefect.flows import Flow, load_flow_from_entrypoint
+
+    expected_names = {
+        "src/orchestration/prefect_deployments.py:athletes": "athletes",
+        "src/orchestration/prefect_deployments.py:sprint_trials": "sprint-trials",
+        "src/orchestration/prefect_deployments.py:adr": "adr",
+        "src/orchestration/prefect_deployments.py:rfea_ranking": "rfea-ranking",
+        "src/orchestration/prefect_deployments.py:export_sync": "export-sync",
+    }
+
+    for entrypoint, name in expected_names.items():
+        loaded_flow = load_flow_from_entrypoint(entrypoint)
+        assert isinstance(loaded_flow, Flow)
+        assert loaded_flow.name == name
+
+
 class _FakeFlow:
     def __init__(self, calls):
         self.calls = calls

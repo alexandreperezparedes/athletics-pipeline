@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from .core.builder import _wrap_as_flow
 from .core.runtime import deployment_export_profile
 from .flows import (
     AdrFlow,
@@ -115,3 +116,10 @@ def export_sync(
         profile=profile or deployment_export_profile(),
         emit_metrics=emit_metrics,
     )
+
+
+athletes = _wrap_as_flow(athletes, name="athletes")
+sprint_trials = _wrap_as_flow(sprint_trials, name="sprint-trials")
+adr = _wrap_as_flow(adr, name="adr")
+rfea_ranking = _wrap_as_flow(rfea_ranking, name="rfea-ranking")
+export_sync = _wrap_as_flow(export_sync, name="export-sync")
