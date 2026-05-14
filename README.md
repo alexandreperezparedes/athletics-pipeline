@@ -150,7 +150,7 @@ uv run python -m src.orchestration.flows sprint-trials --export                 
 
 ### ADR (Firebase)
 ```powershell
-# Set adr_user / adr_password in .env first.
+# Set ADR_USER / ADR_PASSWORD in .env first.
 uv run python -m src.orchestration.flows adr
 uv run python -m src.orchestration.flows adr --collections encoder_sessions
 uv run python -m src.orchestration.flows adr --layer silver gold --date 20260101
