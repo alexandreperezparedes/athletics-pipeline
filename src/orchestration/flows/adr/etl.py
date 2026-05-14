@@ -150,8 +150,8 @@ class AdrFlow(BaseFlow):
         export_profile: Optional[str] = None,
         emit_metrics: bool = True,
     ) -> Dict[str, Dict[str, Any]]:
-        _user        = user     or os.environ.get("adr_user", "")
-        _password    = password or os.environ.get("adr_password", "")
+        _user = user or os.environ.get("ADR_USER", "")
+        _password = password or os.environ.get("ADR_PASSWORD", "")
         _collections = collections or list(ADR_STEPS)
         _layers      = set(layers or ALL_LAYERS)
 
