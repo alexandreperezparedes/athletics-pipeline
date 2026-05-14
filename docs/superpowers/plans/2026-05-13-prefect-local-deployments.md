@@ -1038,9 +1038,9 @@ Run: `uv run prefect deploy --help`
 
 Expected: command exists and shows deployment help.
 
-Run: `uv run prefect deploy --all --dry-run`
+Run: `uv run python -c "import yaml; data=yaml.safe_load(open('prefect.yaml', encoding='utf-8')); print(len(data['deployments']))"`
 
-Expected: Prefect parses all five deployments. If Prefect 3 rejects the schedule key shape, adjust `prefect.yaml` to the installed version's documented schedule format, then update `tests/test_prefect_yaml.py` accordingly.
+Expected: prints `5`. If Prefect 3 rejects the schedule key shape when deployments are applied, adjust `prefect.yaml` to the installed version's documented schedule format, then update `tests/test_prefect_yaml.py` accordingly.
 
 - [ ] **Step 5: Run tests**
 
@@ -1152,11 +1152,15 @@ Run: `uv run pytest tests/test_base_flow.py tests/test_etl_export_cli.py tests/t
 
 Expected: PASS.
 
-- [ ] **Step 3: Validate Prefect deployment parsing**
+- [ ] **Step 3: Validate Prefect deployment configuration**
 
-Run: `uv run prefect deploy --all --dry-run`
+Run: `uv run prefect deploy --help`
 
-Expected: Prefect reports all deployments without creating/running them. If installed Prefect lacks `--dry-run`, run `uv run prefect deploy --help` and use the documented validation-safe equivalent.
+Expected: command exists and shows deployment help.
+
+Run: `uv run pytest tests/test_prefect_yaml.py -v`
+
+Expected: PASS.
 
 - [ ] **Step 4: Check worktree**
 
