@@ -32,26 +32,39 @@ _TEST_DISTANCE_PATTERN = r"(-{0,2}[\d.]+)-(-{0,2}[\d.]+)(?:-(-{0,2}[\d.]+))?"
 
 def _normalize_v1_format(df):
     """Normalize V1 rows that store athlete+distances in Comment."""
-    df = df.withColumn(
-        "athlete_name",
-        sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 1),
-    ).withColumn(
-        "start_distance",
-        sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 2).cast("double"),
-    ).withColumn(
-        "split_distance",
-        sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 3).cast("double"),
-    ).withColumn(
-        "end_distance",
-        sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 4).cast("double"),
-    ).withColumn(
-        "test_name",
-        sf.when(sf.col("start_distance") > 1, sf.lit("Carrera lanzada")).otherwise(sf.lit("Carrera")),
+    df = (
+        df.withColumn(
+            "athlete_name",
+            sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 1),
+        )
+        .withColumn(
+            "start_distance",
+            sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 2).cast("double"),
+        )
+        .withColumn(
+            "split_distance",
+            sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 3).cast("double"),
+        )
+        .withColumn(
+            "end_distance",
+            sf.regexp_extract("Comment", _V1_COMMENT_PATTERN, 4).cast("double"),
+        )
+        .withColumn(
+            "test_name",
+            sf.when(sf.col("start_distance") > 1, sf.lit("Carrera lanzada")).otherwise(
+                sf.lit("Carrera")
+            ),
+        )
     )
     return df.select(
-        "Date", "Split", "Finish",
-        "athlete_name", "test_name",
-        "start_distance", "split_distance", "end_distance",
+        "Date",
+        "Split",
+        "Finish",
+        "athlete_name",
+        "test_name",
+        "start_distance",
+        "split_distance",
+        "end_distance",
     )
 
 
@@ -80,9 +93,9 @@ def _normalize_v2_format(df, distance_map, warn_fn):
     embedded_split = sf.when(
         has_split, sf.regexp_replace(raw2, "^--", "-").cast("double")
     ).otherwise(sf.lit(None).cast("double"))
-    embedded_end = sf.when(
-        has_split, sf.regexp_replace(raw3, "^--", "-").cast("double")
-    ).otherwise(sf.regexp_replace(raw2, "^--", "-").cast("double"))
+    embedded_end = sf.when(has_split, sf.regexp_replace(raw3, "^--", "-").cast("double")).otherwise(
+        sf.regexp_replace(raw2, "^--", "-").cast("double")
+    )
 
     map_start = sf.lit(None).cast("double")
     map_split = sf.lit(None).cast("double")
@@ -94,24 +107,22 @@ def _normalize_v2_format(df, distance_map, warn_fn):
         map_end = sf.when(cond, sf.lit(float(end))).otherwise(map_end)
 
     df = (
-        df
-        .withColumn("start_distance", sf.when(has_embedded, embedded_start).otherwise(map_start))
+        df.withColumn("start_distance", sf.when(has_embedded, embedded_start).otherwise(map_start))
         .withColumn("split_distance", sf.when(has_embedded, embedded_split).otherwise(map_split))
         .withColumn("end_distance", sf.when(has_embedded, embedded_end).otherwise(map_end))
         .withColumn(
             "test_name",
             sf.when(
                 has_embedded,
-                sf.trim(sf.regexp_replace(sf.col("test_name"), r"\s*" + _TEST_DISTANCE_PATTERN, "")),
+                sf.trim(
+                    sf.regexp_replace(sf.col("test_name"), r"\s*" + _TEST_DISTANCE_PATTERN, "")
+                ),
             ).otherwise(sf.col("test_name")),
         )
     )
 
     unmatched = (
-        df.filter(sf.col("start_distance").isNull())
-        .select("test_name")
-        .distinct()
-        .collect()
+        df.filter(sf.col("start_distance").isNull()).select("test_name").distinct().collect()
     )
     for row in unmatched:
         warn_fn(
@@ -119,14 +130,19 @@ def _normalize_v2_format(df, distance_map, warn_fn):
         )
 
     return df.select(
-        "Date", "Split", "Finish",
-        "athlete_name", "test_name",
-        "start_distance", "split_distance", "end_distance",
+        "Date",
+        "Split",
+        "Finish",
+        "athlete_name",
+        "test_name",
+        "start_distance",
+        "split_distance",
+        "end_distance",
     )
 
 
 def _bronze_dir() -> str:
-    return config.paths["bronze"]
+    return str(config.path("bronze"))
 
 
 def _read_bronze(date: Optional[str] = None):
@@ -245,7 +261,11 @@ class SprintTrialsFlow(BaseFlow):
             source = config.get_spark().table("silver.sprint_trials")
             gold_df = self.task_gold(source)
 
-        if export and gold_df is not None and not getattr(gold_df, "isEmpty", lambda: gold_df.rdd.isEmpty())():
+        if (
+            export
+            and gold_df is not None
+            and not getattr(gold_df, "isEmpty", lambda: gold_df.rdd.isEmpty())()
+        ):
             self.task_export(gold_df, EXPORT_FILENAMES["sprint_trials"], export_profile)
 
         logger.info(f"[sprint_trials] layers {sorted(_layers)} complete")
@@ -263,8 +283,12 @@ class SprintTrialsFlow(BaseFlow):
     def add_subparser(self, sub: Any) -> None:
         p = sub.add_parser(self.name.replace("_", "-"), help=self.help)
         p.add_argument(
-            "--layer", dest="layers", nargs="+",
-            choices=list(ALL_LAYERS), default=None, metavar="LAYER",
+            "--layer",
+            dest="layers",
+            nargs="+",
+            choices=list(ALL_LAYERS),
+            default=None,
+            metavar="LAYER",
             help="Layers to run (bronze silver gold). Defaults to all three.",
         )
         p.add_argument("--date", default=None, help="Bronze partition date YYYYMMDD")
@@ -277,13 +301,21 @@ class SprintTrialsFlow(BaseFlow):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(prog="sprint_trials_etl", description="Sprint Trials medallion pipeline")
+    parser = argparse.ArgumentParser(
+        prog="sprint_trials_etl", description="Sprint Trials medallion pipeline"
+    )
     parser.add_argument(
-        "--layer", dest="layers", nargs="+", choices=list(ALL_LAYERS),
-        default=None, metavar="LAYER",
+        "--layer",
+        dest="layers",
+        nargs="+",
+        choices=list(ALL_LAYERS),
+        default=None,
+        metavar="LAYER",
         help="Layers to run (bronze silver gold). Defaults to all three.",
     )
-    parser.add_argument("--date", default=None, help="Bronze partition date YYYYMMDD (silver/gold only)")
+    parser.add_argument(
+        "--date", default=None, help="Bronze partition date YYYYMMDD (silver/gold only)"
+    )
     parser.add_argument("--export", action="store_true", default=False)
     args = parser.parse_args()
 

@@ -20,11 +20,11 @@ from .queries import RFEA_RANKING_STEPS
 
 
 def _bronze_entity_dir() -> str:
-    return os.path.join(config.paths["bronze"], "rfea_ranking")
+    return os.path.join(config.path("bronze"), "rfea_ranking")
 
 
 def _state_dir() -> str:
-    return os.path.join(config.paths["bronze"], "rfea_ranking_state")
+    return os.path.join(config.path("bronze"), "rfea_ranking_state")
 
 
 def _filters_by_season_path() -> str:
@@ -199,7 +199,7 @@ class RfeaRankingFlow(BaseFlow):
         failures = connector.get_failures()
         if failures:
             failures_dest = os.path.join(
-                config.paths["bronze"], "rfea_ranking_failures", f"{stamp}.json"
+                config.path("bronze"), "rfea_ranking_failures", f"{stamp}.json"
             )
             JSONSink().run(failures, failures_dest, partitions={"partition": date_key})
             logger.warning(

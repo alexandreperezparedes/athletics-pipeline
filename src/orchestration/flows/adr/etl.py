@@ -43,7 +43,7 @@ BRONZE_BATCH_SIZE = 5000
 
 
 def _entity_dir(collection: str) -> str:
-    return os.path.join(config.paths["bronze"], "adr", collection)
+    return os.path.join(config.path("bronze"), "adr", collection)
 
 
 def _read_bronze(collection: str, date: Optional[str] = None):
@@ -61,8 +61,10 @@ class AdrFlow(BaseFlow):
         super().__init__()
         self.task_bronze = self.make_task(self._ingest, task_name="adr_bronze")
         self.task_silver = self.make_task(self._silver, task_name="adr_silver")
-        self.task_gold   = self.make_task(self._gold,   task_name="adr_gold")
-        self.task_export = self.make_task(self._export_collection, task_name="adr_export_collection")
+        self.task_gold = self.make_task(self._gold, task_name="adr_gold")
+        self.task_export = self.make_task(
+            self._export_collection, task_name="adr_export_collection"
+        )
 
     def _ingest(self, collection: str, user: str, password: str) -> str:
         source_collection = ADR_STEPS[collection]["source_collection"]
@@ -82,7 +84,10 @@ class AdrFlow(BaseFlow):
         partition_date = now.strftime("%Y%m%d")
         time_suffix = now.strftime("%H%M%S")
         sink = JSONSink()
-        batches = [records[i: i + BRONZE_BATCH_SIZE] for i in range(0, max(len(records), 1), BRONZE_BATCH_SIZE)]
+        batches = [
+            records[i : i + BRONZE_BATCH_SIZE]
+            for i in range(0, max(len(records), 1), BRONZE_BATCH_SIZE)
+        ]
         partition_dir = None
 
         for batch_index, batch in enumerate(batches):
@@ -94,7 +99,9 @@ class AdrFlow(BaseFlow):
             if partition_dir is None:
                 partition_dir = os.path.dirname(path)
 
-        logger.info(f"[{collection}] bronze: {len(records)} records → {len(batches)} file(s) in {partition_dir}")
+        logger.info(
+            f"[{collection}] bronze: {len(records)} records → {len(batches)} file(s) in {partition_dir}"
+        )
         return partition_dir
 
     def _silver(self, collection: str, date: Optional[str] = None) -> Any:
@@ -153,7 +160,7 @@ class AdrFlow(BaseFlow):
         _user = user or os.environ.get("ADR_USER", "")
         _password = password or os.environ.get("ADR_PASSWORD", "")
         _collections = collections or list(ADR_STEPS)
-        _layers      = set(layers or ALL_LAYERS)
+        _layers = set(layers or ALL_LAYERS)
 
         results: Dict[str, Dict[str, Any]] = {}
         exported_collections: List[str] = []
@@ -184,7 +191,7 @@ class AdrFlow(BaseFlow):
             results[collection] = {
                 "bronze": bronze_path,
                 "silver": silver_df,
-                "gold":   gold_df,
+                "gold": gold_df,
             }
             logger.info(f"[{collection}] layers {sorted(_layers)} complete")
 
@@ -209,8 +216,12 @@ class AdrFlow(BaseFlow):
         p = sub.add_parser(self.name, help=self.help)
         p.add_argument("--collections", nargs="+", default=None, choices=list(ADR_STEPS))
         p.add_argument(
-            "--layer", dest="layers", nargs="+",
-            choices=list(ALL_LAYERS), default=None, metavar="LAYER",
+            "--layer",
+            dest="layers",
+            nargs="+",
+            choices=list(ALL_LAYERS),
+            default=None,
+            metavar="LAYER",
         )
         p.add_argument("--date", default=None)
         p.add_argument("--user", default=None)
@@ -233,12 +244,20 @@ class AdrFlow(BaseFlow):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog="adr_etl", description="ADR medallion pipeline")
     parser.add_argument(
-        "--layer", dest="layers", nargs="+", choices=list(ALL_LAYERS),
-        default=None, metavar="LAYER",
+        "--layer",
+        dest="layers",
+        nargs="+",
+        choices=list(ALL_LAYERS),
+        default=None,
+        metavar="LAYER",
     )
     parser.add_argument(
-        "--collection", dest="collections", nargs="+",
-        choices=list(ADR_STEPS), default=None, metavar="COLLECTION",
+        "--collection",
+        dest="collections",
+        nargs="+",
+        choices=list(ADR_STEPS),
+        default=None,
+        metavar="COLLECTION",
     )
     parser.add_argument("--date", default=None)
     parser.add_argument("--user", default=None)

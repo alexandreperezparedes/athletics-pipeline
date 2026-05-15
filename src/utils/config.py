@@ -23,9 +23,7 @@ if os.name == "nt" and Path(_HADOOP_HOME).exists():
 
 # Absolute project root — resolves correctly regardless of CWD.
 # Use POSIX paths (forward slashes) so Derby's JDBC URL works on Windows.
-_PROJECT_ROOT  = Path(__file__).resolve().parents[2]
-_WAREHOUSE_DIR = (_PROJECT_ROOT / "data" / "warehouse").as_posix()
-_METASTORE_DIR = (_PROJECT_ROOT / "data" / "metastore").as_posix()
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 class AppConfig:
@@ -43,15 +41,7 @@ class AppConfig:
             self.SPARK = None
             self.SPARK_APP_NAME = "AthleticsPipeline"
             self.SPARK_MASTER = "local[*]"
-            self.SPARK_CONFIG = {
-                "spark.sql.execution.arrow.pyspark.enabled": "true",
-                "spark.sql.catalogImplementation": "hive",
-                "spark.sql.warehouse.dir": _WAREHOUSE_DIR,
-                "spark.hadoop.javax.jdo.option.ConnectionURL": f"jdbc:derby:{_METASTORE_DIR};create=true",
-                "spark.hadoop.javax.jdo.option.ConnectionDriverName": "org.apache.derby.jdbc.EmbeddedDriver",
-                "spark.hadoop.datanucleus.autoCreateSchema": "true",
-                "spark.hadoop.datanucleus.fixedDatastore": "false",
-            }
+            self.SPARK_CONFIG = self.build_spark_config()
             self._spark_config_applied = False
 
     @property
@@ -65,6 +55,28 @@ class AppConfig:
     @property
     def paths(self) -> dict:
         return self.pipeline_config["paths"]
+
+    def resolve_path(self, value: str) -> Path:
+        path = Path(value)
+        return path if path.is_absolute() else _PROJECT_ROOT / path
+
+    def path(self, key: str) -> Path:
+        return self.resolve_path(self.paths[key])
+
+    def build_spark_config(self) -> dict:
+        paths = self.pipeline_config.get("paths", {})
+        warehouse_dir = self.resolve_path(paths.get("warehouse", "data/warehouse")).as_posix()
+        metastore_dir = self.resolve_path(paths.get("metastore", "data/metastore")).as_posix()
+
+        return {
+            "spark.sql.execution.arrow.pyspark.enabled": "true",
+            "spark.sql.catalogImplementation": "hive",
+            "spark.sql.warehouse.dir": warehouse_dir,
+            "spark.hadoop.javax.jdo.option.ConnectionURL": f"jdbc:derby:{metastore_dir};create=true",
+            "spark.hadoop.javax.jdo.option.ConnectionDriverName": "org.apache.derby.jdbc.EmbeddedDriver",
+            "spark.hadoop.datanucleus.autoCreateSchema": "true",
+            "spark.hadoop.datanucleus.fixedDatastore": "false",
+        }
 
     @property
     def export_profile(self) -> str:
@@ -104,8 +116,7 @@ class AppConfig:
             self.SPARK = active
             return self.SPARK
         builder = (
-            SparkSession.builder
-            .appName(self.SPARK_APP_NAME)
+            SparkSession.builder.appName(self.SPARK_APP_NAME)
             .master(self.SPARK_MASTER)
             .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
             .config(
@@ -124,11 +135,13 @@ class AppConfig:
             builder = builder.config(k, v)
         try:
             from delta import configure_spark_with_delta_pip
+
             builder = configure_spark_with_delta_pip(builder)
         except ImportError:
             pass
         self.SPARK = builder.getOrCreate()
         self._spark_config_applied = True
         return self.SPARK
+
 
 config = AppConfig()
