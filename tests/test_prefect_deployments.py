@@ -27,11 +27,16 @@ class _FakeFlow:
         return {"kwargs": kwargs}
 
 
+def _call_entrypoint(entrypoint, **kwargs):
+    return entrypoint.fn(**kwargs)
+
+
 def test_athletes_entrypoint_calls_flow_callable(monkeypatch):
     calls = []
     monkeypatch.setattr(deployments, "AthletesFlow", lambda: _FakeFlow(calls))
 
-    deployments.athletes(
+    _call_entrypoint(
+        deployments.athletes,
         layers=["silver"], date="20250101", export=True, emit_metrics=False
     )
 
@@ -50,7 +55,7 @@ def test_sprint_trials_entrypoint_defaults_real_export(monkeypatch):
     calls = []
     monkeypatch.setattr(deployments, "SprintTrialsFlow", lambda: _FakeFlow(calls))
 
-    deployments.sprint_trials(layers=["gold"], export=True)
+    _call_entrypoint(deployments.sprint_trials, layers=["gold"], export=True)
 
     assert calls[0]["export_profile"] == "real"
 
@@ -59,7 +64,13 @@ def test_adr_entrypoint_passes_collections_and_credentials(monkeypatch):
     calls = []
     monkeypatch.setattr(deployments, "AdrFlow", lambda: _FakeFlow(calls))
 
-    deployments.adr(collections=["encoder_sessions"], user="u", password="p", layers=["gold"])
+    _call_entrypoint(
+        deployments.adr,
+        collections=["encoder_sessions"],
+        user="u",
+        password="p",
+        layers=["gold"],
+    )
 
     assert calls[0]["collections"] == ["encoder_sessions"]
     assert calls[0]["user"] == "u"
@@ -70,7 +81,8 @@ def test_rfea_entrypoint_passes_resume_parameters(monkeypatch):
     calls = []
     monkeypatch.setattr(deployments, "RfeaRankingFlow", lambda: _FakeFlow(calls))
 
-    deployments.rfea_ranking(
+    _call_entrypoint(
+        deployments.rfea_ranking,
         layers=["bronze"], seasons=["2025"], resume=True, reuse_filters=True
     )
 
@@ -83,6 +95,6 @@ def test_export_sync_entrypoint_defaults_real_profile(monkeypatch):
     calls = []
     monkeypatch.setattr(deployments, "ExportSyncFlow", lambda: _FakeFlow(calls))
 
-    deployments.export_sync()
+    _call_entrypoint(deployments.export_sync)
 
     assert calls == [{"profile": "real", "emit_metrics": True}]
