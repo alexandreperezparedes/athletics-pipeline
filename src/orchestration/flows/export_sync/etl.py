@@ -26,8 +26,13 @@ from ....utils.config import config
 SYNC_MAPPING = {
     ("athletes", EXPORT_FILENAMES["athletes"]): EXPORT_FILENAMES["athletes"],
     ("sprint_trials", EXPORT_FILENAMES["sprint_trials"]): EXPORT_FILENAMES["sprint_trials"],
-    ("adr/encoder_sessions", EXPORT_FILENAMES["encoder_sessions"]): EXPORT_FILENAMES["encoder_sessions"],
-    ("adr/jumping_sessions", EXPORT_FILENAMES["jumping_sessions"]): EXPORT_FILENAMES["jumping_sessions"],
+    ("adr/encoder_sessions", EXPORT_FILENAMES["encoder_sessions"]): EXPORT_FILENAMES[
+        "encoder_sessions"
+    ],
+    ("adr/jumping_sessions", EXPORT_FILENAMES["jumping_sessions"]): EXPORT_FILENAMES[
+        "jumping_sessions"
+    ],
+    ("rfea_ranking", EXPORT_FILENAMES["rfea_ranking"]): EXPORT_FILENAMES["rfea_ranking"],
 }
 
 
@@ -125,7 +130,9 @@ class ExportSyncFlow(BaseFlow):
             if staged_dir.exists():
                 shutil.rmtree(staged_dir, ignore_errors=True)
 
-        logger.info(f"[export-sync] profile={profile}: synced {len(results)} entities to {website_data_dir}")
+        logger.info(
+            f"[export-sync] profile={profile}: synced {len(results)} entities to {website_data_dir}"
+        )
         self.publish_run_summary(
             title="export-sync run summary",
             details={"profile": profile, "synced": sorted(results)},
@@ -136,8 +143,11 @@ class ExportSyncFlow(BaseFlow):
     def add_subparser(self, sub: Any) -> None:
         p = sub.add_parser(self.name, help=self.help)
         p.add_argument(
-            "--profile", dest="profile", required=True,
-            choices=["sample", "real"], metavar="PROFILE",
+            "--profile",
+            dest="profile",
+            required=True,
+            choices=["sample", "real"],
+            metavar="PROFILE",
             help="Export profile (sample or real)",
         )
         p.set_defaults(func=self._run_from_args)
@@ -150,8 +160,11 @@ class ExportSyncFlow(BaseFlow):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog="export_sync", description="Export sync flow")
     parser.add_argument(
-        "--profile", dest="profile", required=True,
-        choices=["sample", "real"], metavar="PROFILE",
+        "--profile",
+        dest="profile",
+        required=True,
+        choices=["sample", "real"],
+        metavar="PROFILE",
         help="Export profile (sample or real)",
     )
     args = parser.parse_args()
