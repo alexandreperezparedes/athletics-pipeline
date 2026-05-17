@@ -18,7 +18,7 @@ athletics-pipeline/
 │   ├── bronze/             # hash-deduped, partitioned bronze
 │   ├── warehouse/          # Delta tables (silver.* / gold.*)
 │   ├── metastore/          # embedded Derby Hive metastore
-│   └── gold/               # optional flat-file exports
+│   └── export/             # optional JSON exports by profile
 ├── src/
 │   ├── connectors/         # SourceConnector + SinkConnector ABCs and concrete impls
 │   │   ├── sources/        # csv, excel, json, delta, rest_api, api, firebase
@@ -211,7 +211,8 @@ result["gold"].show(5, truncate=False)
 ```
 
 ### Configuration
-Only `paths.*` and `export.formats` in `configs/config.yaml` are read by the code today.
+`configs/config.yaml` controls local storage paths, the default export profile, export
+destinations, and flow-specific runtime options such as RFEA filter reuse.
 
 ## Development
 
@@ -279,7 +280,7 @@ uv sync
 
 ## License
 
-MIT License
+MIT. See `LICENSE`.
 
 ## System diagram
 
@@ -317,12 +318,12 @@ MIT License
                         │
                    [optional EXPORT]
                         ▼
-              data/gold/<name>.{csv,json,xlsx}
+              data/export/<profile>/<name>.json
 ```
 
 Main components
-- `configs/config.yaml`: paths and export formats (only `paths.*` and `export.formats` are consumed today).
-- `data/`: `raw/` (drop zone, gitignored), `bronze/` (partitioned ingest), `warehouse/` (Delta tables), `metastore/` (Derby), `gold/` (optional flat exports).
+- `configs/config.yaml`: storage paths, default export profile, export destinations, and flow options.
+- `data/`: `raw/` (drop zone, gitignored), `bronze/` (partitioned ingest), `warehouse/` (Delta tables), `metastore/` (Derby), `export/` (profiled JSON exports).
 - `src/connectors/`: source + sink connectors with ABCs in `sources/base.py` and `sinks/base.py`.
 - `src/etl/`: `Step` ABC (`base.py`), generic Step library (`steps.py` — includes `LookupStep`, `ExplodeArrayStep`, `UnpivotStep`), and `RawFileIngestor` for hash-deduplicated date-partitioned ingest.
 - `src/orchestration/core/base_flow.py`: `BaseFlow` ABC, `Dependant` cascade declaration, `TaskWrapper`.
