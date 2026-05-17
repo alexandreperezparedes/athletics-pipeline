@@ -20,13 +20,15 @@ def athletes(
     export: bool = False,
     export_profile: Optional[str] = None,
     emit_metrics: bool = True,
+    dependencies: bool = True,
 ) -> Dict[str, Any]:
-    return AthletesFlow()(
+    return AthletesFlow().run(
         layers=layers,
         date=date,
         export=export,
         export_profile=export_profile or deployment_export_profile(),
         emit_metrics=emit_metrics,
+        dependencies=dependencies,
     )
 
 
@@ -36,13 +38,15 @@ def sprint_trials(
     export: bool = False,
     export_profile: Optional[str] = None,
     emit_metrics: bool = True,
+    dependencies: bool = True,
 ) -> Dict[str, Any]:
-    return SprintTrialsFlow()(
+    return SprintTrialsFlow().run(
         layers=layers,
         date=date,
         export=export,
         export_profile=export_profile or deployment_export_profile(),
         emit_metrics=emit_metrics,
+        dependencies=dependencies,
     )
 
 
@@ -55,8 +59,9 @@ def adr(
     export: bool = False,
     export_profile: Optional[str] = None,
     emit_metrics: bool = True,
+    dependencies: bool = True,
 ) -> Dict[str, Dict[str, Any]]:
-    return AdrFlow()(
+    return AdrFlow().run(
         collections=collections,
         user=user,
         password=password,
@@ -65,6 +70,7 @@ def adr(
         export=export,
         export_profile=export_profile or deployment_export_profile(),
         emit_metrics=emit_metrics,
+        dependencies=dependencies,
     )
 
 
@@ -86,8 +92,9 @@ def rfea_ranking(
     export: bool = False,
     export_profile: Optional[str] = None,
     emit_metrics: bool = True,
+    dependencies: bool = True,
 ) -> Dict[str, Any]:
-    return RfeaRankingFlow()(
+    return RfeaRankingFlow().run(
         layers=layers,
         mode=mode,
         seasons=seasons,
@@ -105,16 +112,19 @@ def rfea_ranking(
         export=export,
         export_profile=export_profile or deployment_export_profile(),
         emit_metrics=emit_metrics,
+        dependencies=dependencies,
     )
 
 
 def export_sync(
     profile: Optional[str] = None,
     emit_metrics: bool = True,
+    dependencies: bool = True,
 ) -> Dict[str, Any]:
-    return ExportSyncFlow()(
+    return ExportSyncFlow().run(
         profile=profile or deployment_export_profile(),
         emit_metrics=emit_metrics,
+        dependencies=dependencies,
     )
 
 

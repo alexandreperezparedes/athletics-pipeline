@@ -12,11 +12,11 @@ def test_prefect_yaml_has_five_deployments():
     entrypoints = {deployment["entrypoint"] for deployment in data["deployments"]}
 
     assert entrypoints == {
-        "src/orchestration/prefect_deployments.py:athletes",
-        "src/orchestration/prefect_deployments.py:sprint_trials",
-        "src/orchestration/prefect_deployments.py:adr",
-        "src/orchestration/prefect_deployments.py:rfea_ranking",
-        "src/orchestration/prefect_deployments.py:export_sync",
+        "src.orchestration.prefect_deployments:athletes",
+        "src.orchestration.prefect_deployments:sprint_trials",
+        "src.orchestration.prefect_deployments:adr",
+        "src.orchestration.prefect_deployments:rfea_ranking",
+        "src.orchestration.prefect_deployments:export_sync",
     }
 
 
@@ -41,6 +41,12 @@ def test_prefect_yaml_uses_concrete_local_values_for_no_prompt_deploy():
         for value in deployment.get("parameters", {}).values():
             if isinstance(value, str):
                 assert "{{" not in value
+
+
+def test_prefect_yaml_runs_dependencies_by_default():
+    data = _prefect_yaml()
+    for deployment in data["deployments"]:
+        assert deployment["parameters"]["dependencies"] is True
 
 
 def test_prefect_yaml_schedules_are_paused():

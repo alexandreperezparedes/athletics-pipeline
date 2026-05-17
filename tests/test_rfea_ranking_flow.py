@@ -54,11 +54,11 @@ def test_rfea_flow_cli_parses_new_flags(monkeypatch):
 
     captured = {}
 
-    def fake_run(self, **kwargs):
+    def fake_run(**kwargs):
         captured.update(kwargs)
         return {"bronze": None, "silver": None, "gold": None}
 
-    monkeypatch.setattr(type(flow), "__call__", fake_run)
+    monkeypatch.setattr(flow, "run", fake_run)
     code = flow._run_from_args(args)
     assert code == 0
     assert captured["mode"] == "season"
@@ -79,11 +79,11 @@ def test_rfea_flow_cli_default_includes_foreign(monkeypatch):
 
     captured = {}
 
-    def fake_run(self, **kwargs):
+    def fake_run(**kwargs):
         captured.update(kwargs)
         return {"bronze": None, "silver": None, "gold": None}
 
-    monkeypatch.setattr(type(flow), "__call__", fake_run)
+    monkeypatch.setattr(flow, "run", fake_run)
     code = flow._run_from_args(args)
     assert code == 0
     assert captured["include_foreign"] is True
@@ -98,11 +98,11 @@ def test_rfea_flow_cli_parses_resume_flag(monkeypatch):
 
     captured = {}
 
-    def fake_run(self, **kwargs):
+    def fake_run(**kwargs):
         captured.update(kwargs)
         return {"bronze": None, "silver": None, "gold": None}
 
-    monkeypatch.setattr(type(flow), "__call__", fake_run)
+    monkeypatch.setattr(flow, "run", fake_run)
     code = flow._run_from_args(args)
     assert code == 0
     assert captured["resume"] is True
@@ -119,11 +119,11 @@ def test_rfea_flow_cli_parses_reuse_filters_flag(monkeypatch):
 
     captured = {}
 
-    def fake_run(self, **kwargs):
+    def fake_run(**kwargs):
         captured.update(kwargs)
         return {"bronze": None, "silver": None, "gold": None}
 
-    monkeypatch.setattr(type(flow), "__call__", fake_run)
+    monkeypatch.setattr(flow, "run", fake_run)
     code = flow._run_from_args(args)
     assert code == 0
     assert captured["reuse_filters"] is True
@@ -140,11 +140,11 @@ def test_rfea_flow_cli_parses_max_pages_flag(monkeypatch):
 
     captured = {}
 
-    def fake_run(self, **kwargs):
+    def fake_run(**kwargs):
         captured.update(kwargs)
         return {"bronze": None, "silver": None, "gold": None}
 
-    monkeypatch.setattr(type(flow), "__call__", fake_run)
+    monkeypatch.setattr(flow, "run", fake_run)
     code = flow._run_from_args(args)
     assert code == 0
     assert captured["max_pages"] == 1

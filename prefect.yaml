@@ -3,7 +3,7 @@ prefect-version: "3.6.29"
 
 deployments:
   - name: local
-    entrypoint: src/orchestration/prefect_deployments.py:athletes
+    entrypoint: src.orchestration.prefect_deployments:athletes
     work_pool:
       name: athletics-local
       work_queue_name: default
@@ -13,13 +13,14 @@ deployments:
       export: false
       export_profile: real
       emit_metrics: true
+      dependencies: true
     schedules:
       - cron: "0 6 * * *"
         timezone: Europe/Madrid
         active: false
 
   - name: local
-    entrypoint: src/orchestration/prefect_deployments.py:sprint_trials
+    entrypoint: src.orchestration.prefect_deployments:sprint_trials
     work_pool:
       name: athletics-local
       work_queue_name: default
@@ -29,13 +30,14 @@ deployments:
       export: false
       export_profile: real
       emit_metrics: true
+      dependencies: true
     schedules:
       - cron: "30 6 * * *"
         timezone: Europe/Madrid
         active: false
 
   - name: local
-    entrypoint: src/orchestration/prefect_deployments.py:adr
+    entrypoint: src.orchestration.prefect_deployments:adr
     work_pool:
       name: athletics-local
       work_queue_name: default
@@ -48,13 +50,14 @@ deployments:
       export: false
       export_profile: real
       emit_metrics: true
+      dependencies: true
     schedules:
       - cron: "0 7 * * *"
         timezone: Europe/Madrid
         active: false
 
   - name: local
-    entrypoint: src/orchestration/prefect_deployments.py:rfea_ranking
+    entrypoint: src.orchestration.prefect_deployments:rfea_ranking
     work_pool:
       name: athletics-local
       work_queue_name: default
@@ -76,19 +79,21 @@ deployments:
       export: false
       export_profile: real
       emit_metrics: true
+      dependencies: true
     schedules:
       - cron: "0 6 * * 1"
         timezone: Europe/Madrid
         active: false
 
   - name: local
-    entrypoint: src/orchestration/prefect_deployments.py:export_sync
+    entrypoint: src.orchestration.prefect_deployments:export_sync
     work_pool:
       name: athletics-local
       work_queue_name: default
     parameters:
       profile: real
       emit_metrics: true
+      dependencies: true
     schedules:
       - cron: "30 7 * * *"
         timezone: Europe/Madrid

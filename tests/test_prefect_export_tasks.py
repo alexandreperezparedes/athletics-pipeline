@@ -2,6 +2,7 @@ from pathlib import Path
 
 from src.orchestration.flows.adr.etl import AdrFlow
 from src.orchestration.flows.athletes.etl import AthletesFlow
+from src.orchestration.flows.export_sync.etl import ExportSyncFlow
 from src.orchestration.flows.rfea_ranking.etl import RfeaRankingFlow
 from src.orchestration.flows.sprint_trials.etl import SprintTrialsFlow
 from src.utils.config import config
@@ -57,3 +58,8 @@ def test_adr_has_named_export_task():
 def test_rfea_has_named_export_task():
     flow = RfeaRankingFlow()
     assert hasattr(flow, "task_export")
+
+
+def test_export_sync_has_named_sync_task():
+    flow = ExportSyncFlow()
+    assert hasattr(flow, "task_sync")
