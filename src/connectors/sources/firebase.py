@@ -6,7 +6,7 @@ Data source: Cloud Firestore REST API.
 Usage:
     from src.connectors.sources import FirebaseConnector
 
-    connector = FirebaseConnector(user="me@mail.com", password="secret")
+    connector = FirebaseConnector(user="me@mail.com", password="your-password")
     df = connector.run("entrenamientos")
 """
 import json
