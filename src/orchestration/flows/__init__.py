@@ -3,10 +3,11 @@ CLI entry point for the athletics pipeline orchestration.
 
 Flow catalog
 ------------
-    athletes_etl       src/orchestration/flows/athletes/etl.py
-    sprint_trials_etl  src/orchestration/flows/sprint_trials/etl.py
-    adr_etl            src/orchestration/flows/adr/etl.py
-    export_sync        src/orchestration/flows/export_sync/etl.py
+    athletes          src/orchestration/flows/athletes/etl.py
+    sprint_trials     src/orchestration/flows/sprint_trials/etl.py
+    adr               src/orchestration/flows/adr/etl.py
+    rfea_ranking      src/orchestration/flows/rfea_ranking/etl.py
+    export_sync       src/orchestration/flows/export_sync/etl.py
 
 Usage
 -----
@@ -15,6 +16,7 @@ Usage
     uv run python -m src.orchestration.flows sprint-trials --layer silver gold --date 20251117
     uv run python -m src.orchestration.flows adr
     uv run python -m src.orchestration.flows adr --collections progress
+    uv run python -m src.orchestration.flows rfea-ranking --mode season --season 2025
     uv run python -m src.orchestration.flows export-sync --profile real
 """
 from __future__ import annotations

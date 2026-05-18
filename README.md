@@ -1,6 +1,6 @@
 # Athletics Data Pipeline
 
-A PySpark ETL framework following the Medallion architecture (Bronze → Silver → Gold) with Delta Lake as the default storage format. The repository hosts three real pipelines: **athletes** (canonical roster + alias lookup, drives a downstream cascade), **sprint trials** (raw CSV drops), and **ADR** (Firebase Firestore).
+A PySpark ETL framework following the Medallion architecture (Bronze → Silver → Gold) with Delta Lake as the default storage format. The repository hosts pipelines for **athletes** (canonical roster + alias lookup), **sprint trials** (raw CSV drops), **ADR** (Firebase Firestore), **RFEA ranking** (ranking scrape/cache flow), and **export sync** (publishes profiled JSON exports to the bundled website assets).
 
 ## Medallion Layers
 
@@ -30,7 +30,9 @@ athletics-pipeline/
 │   │   └── flows/
 │   │       ├── athletes/            # AthletesFlow + ATHLETES_STEPS
 │   │       ├── sprint_trials/       # SprintTrialsFlow + step queries
-│   │       └── adr/                 # AdrFlow + step queries (Firebase)
+│   │       ├── adr/                 # AdrFlow + step queries (Firebase)
+│   │       ├── rfea_ranking/        # RfeaRankingFlow + ranking scrape/cache steps
+│   │       └── export_sync/         # ExportSyncFlow for website data publishing
 │   └── utils/              # config singleton (Spark + paths) + text normalization
 ├── tests/                  # pytest suite (Spark-backed)
 ├── notebooks/              # ad-hoc analysis
@@ -44,6 +46,8 @@ athletics-pipeline/
 | `athletes` | `data/raw/athletes/athletes.csv` | `data/bronze/athletes/partition=YYYYMMDD/athletes.csv`, hash-tracked in `bronze.raw_ingestion_log` | `silver.athletes` (alias lookup, one row per `(athlete_id, alias_normalized)`), `gold.athletes` (canonical roster dim) |
 | `sprint_trials` | CSVs in `data/raw/sprint_trials/` | `data/bronze/sprint_trials/partition=YYYYMMDD/<file>.csv`, hash-tracked in `bronze.raw_ingestion_log` | `silver.sprint_trials`, `gold.sprint_trials` (incl. `athlete_id` via `LookupStep`) |
 | `adr` | Firebase Firestore (`adr-encoder` project) | `data/bronze/adr/<collection>/partition=YYYYMMDD/*.jsonl` | `silver.adr_<collection>`, `gold.adr_<collection>` (incl. `athlete_id` via `LookupStep`) |
+| `rfea-ranking` | RFEA ranking web endpoints | `data/bronze/rfea_ranking/` JSON artifacts + `data/bronze/rfea_ranking_state/` state artifacts | `silver.rfea_ranking`, `gold.rfea_ranking` |
+| `export-sync` | Configured export profile path | N/A | Copies selected profiled exports into `website/data/` |
 
 `AthletesFlow.dependants` declares that a successful silver-layer rebuild triggers gold-only re-runs of `SprintTrialsFlow` and `AdrFlow`, so their `LookupStep`s pick up new aliases automatically.
 
@@ -72,13 +76,13 @@ winget install --id=astral-sh.uv -e
 
 ### 2. Set up the project
 ```powershell
-# Create a virtual environment and install dependencies in one step
+# Create a virtual environment and install project dependencies
 uv sync
 
 # Or manually:
 uv venv
 .venv\Scripts\activate
-uv pip install -e ".[dev]"
+uv pip install -e .
 ```
 
 ### 3. Configure environment variables (optional)
@@ -89,7 +93,13 @@ notepad .env
 
 ## Usage
 
-All pipelines are dispatched through the orchestration CLI: `python -m src.orchestration.flows`. Each registered `BaseFlow` subclass becomes a subcommand.
+Run commands from the repository root so `configs/config.yaml`, local data folders, and the embedded Spark warehouse resolve correctly. The primary entry point is:
+
+```powershell
+uv run python -m src.orchestration.flows <flow-name>
+```
+
+Each registered `BaseFlow` subclass becomes a subcommand.
 
 ## Local Prefect Orchestration
 
@@ -145,8 +155,9 @@ A successful silver run automatically triggers `sprint-trials --layer gold` and 
 uv run python -m src.orchestration.flows sprint-trials                                    # all layers
 uv run python -m src.orchestration.flows sprint-trials --layer bronze                     # only ingest
 uv run python -m src.orchestration.flows sprint-trials --layer silver gold --date 20251117
-uv run python -m src.orchestration.flows sprint-trials --export                           # also write JSON to data/gold/
+uv run python -m src.orchestration.flows sprint-trials --export                           # writes JSON to configured export profile path
 ```
+`--export` writes JSON to the active export profile path configured in `configs/config.yaml` under `exports.<profile>`. The selected profile comes from `export_profile` unless a flow/deployment passes `export_profile` explicitly.
 
 ### ADR (Firebase)
 ```powershell
@@ -175,7 +186,7 @@ uv run python -m src.orchestration.flows export-sync --profile sample
 uv run python -m src.orchestration.flows export-sync --profile real
 ```
 
-`--profile` is only used by `export-sync`. The ETL `--export` flag writes to the profile path configured in `configs/config.yaml`.
+`--profile` is only used by `export-sync`. ETL `--export` uses the active export profile path from `configs/config.yaml`.
 
 If sync fails because exports are missing, run the ETL export step first.
 
@@ -238,22 +249,9 @@ uv run pytest --cov=src --cov-report=html
 uv run pytest tests/test_connectors.py -v
 ```
 
- - **Dependencies**: tests use `pyspark` (3.5.x) and `openpyxl` for Excel-related tests. Ensure your environment has these installed. Run `uv sync` or `uv pip install -e ".[dev]"` to install all dependencies.
+ - **Dependencies**: tests use `pyspark` (3.5.x) and `openpyxl` for Excel-related tests. Follow the installation section first so the runtime dependencies are available.
 
  - **Notes**: connector tests avoid writing files to `data/bronze/` by passing `write_to_bronze=False`. On Windows, PySpark may show Hadoop native library warnings - these can be safely ignored for local development.
-
-### Code formatting
-```powershell
-# With environment activated
-black src/ tests/
-isort src/ tests/
-flake8 src/ tests/
-
-# Or use uv run
-uv run black src/ tests/
-uv run isort src/ tests/
-uv run flake8 src/ tests/
-```
 
 ### Adding dependencies
 ```powershell
@@ -270,13 +268,6 @@ uv add --dev pytest-mock
 # Sync environment with pyproject.toml
 uv sync
 ```
-
-### Contributing
-1. Create a feature branch
-2. Make changes
-3. Run tests: `pytest`
-4. Format code: `black src/ tests/`
-5. Open a Pull Request
 
 ## License
 
@@ -327,11 +318,11 @@ Main components
 - `src/connectors/`: source + sink connectors with ABCs in `sources/base.py` and `sinks/base.py`.
 - `src/etl/`: `Step` ABC (`base.py`), generic Step library (`steps.py` — includes `LookupStep`, `ExplodeArrayStep`, `UnpivotStep`), and `RawFileIngestor` for hash-deduplicated date-partitioned ingest.
 - `src/orchestration/core/base_flow.py`: `BaseFlow` ABC, `Dependant` cascade declaration, `TaskWrapper`.
-- `src/orchestration/flows/`: `athletes/`, `sprint_trials/`, `adr/`. The package `__init__.py` is also the CLI entry point and auto-registers every `BaseFlow` subclass.
+- `src/orchestration/flows/`: `athletes/`, `sprint_trials/`, `adr/`, `rfea_ranking/`, and `export_sync/`. The package `__init__.py` is also the CLI entry point and registers every public flow.
 - `src/orchestration/ddl/`: catalog DDL (`__main__.py` dispatches `silver.py` + `gold.py`, `--evolution`, or `--reset`).
 - `src/utils/config.py`: `AppConfig` singleton (Spark session, paths, Hive metastore, Delta extensions).
 - `src/utils/text.py`: `normalize_name` — lowercase / strip accents / collapse whitespace, the join key used by `LookupStep` and the alias-explosion in `AthletesFlow`.
-- `pyproject.toml`: dependencies. The `[project.optional-dependencies] dev` group contains Prefect and async DB drivers.
+- `pyproject.toml`: dependencies and local console script metadata. Current docs assume repo-root execution rather than installing the wheel as a standalone app.
 
 Logs and observability
 - Directory: `logs/` (`.gitkeep` is committed; actual log files are gitignored).

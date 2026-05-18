@@ -425,7 +425,7 @@ The `entrenamientos` Firestore collection is read once per pipeline run and spli
 | 8 | `exercise` | string |
 | 9 | `exercise_id` | string |
 
-Configuration source: `src/orchestration/adr_queries.py` (`ENCODER_SESSIONS_QUERY`, `JUMPING_SESSIONS_QUERY`).
+Configuration source: `src/orchestration/flows/adr/queries.py` (`ADR_STEPS`).
 
 ---
 
