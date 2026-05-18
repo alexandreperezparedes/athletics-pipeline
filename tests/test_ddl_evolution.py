@@ -139,6 +139,105 @@ def test_evolution_sets_column_mapping_before_adr_progress_renames(monkeypatch):
     assert stats["manual_applied"] == 4
 
 
+def test_evolution_renames_rfea_athlete_id_without_auto_adding(monkeypatch):
+    fake = _FakeSpark({"silver.rfea_ranking": ["athlete_id", "_updated_at"]})
+
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(
+        evolution,
+        "all_tables",
+        lambda: {"silver.rfea_ranking": "rfea_athlete_id STRING,\n_updated_at TIMESTAMP"},
+    )
+    monkeypatch.setattr(
+        evolution,
+        "MANUAL_CHANGES",
+        [
+            {
+                "id": "silver_rfea_ranking_set_tblproperties_column_mapping_v01",
+                "table": "silver.rfea_ranking",
+                "op": "set_tblproperties",
+                "params": {
+                    "properties": {
+                        "delta.columnMapping.mode": "name",
+                        "delta.minReaderVersion": "2",
+                        "delta.minWriterVersion": "5",
+                    }
+                },
+            },
+            {
+                "id": "silver_rfea_ranking_rename_athlete_id_to_rfea_athlete_id_v01",
+                "table": "silver.rfea_ranking",
+                "op": "rename_column",
+                "params": {"old": "athlete_id", "new": "rfea_athlete_id"},
+            },
+        ],
+    )
+
+    stats = evolution.run(dry_run=False)
+
+    assert fake.sql_calls[0].startswith(
+        "ALTER TABLE silver.rfea_ranking SET TBLPROPERTIES"
+    )
+    assert fake.sql_calls[1] == (
+        "ALTER TABLE silver.rfea_ranking RENAME COLUMN athlete_id TO rfea_athlete_id"
+    )
+    assert not any("ADD COLUMNS" in call for call in fake.sql_calls)
+    assert stats["manual_applied"] == 2
+
+
+def test_evolution_drops_duplicate_rfea_athlete_id_source(monkeypatch):
+    fake = _FakeSpark(
+        {"silver.rfea_ranking": ["athlete_id", "rfea_athlete_id", "_updated_at"]}
+    )
+
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(
+        evolution,
+        "all_tables",
+        lambda: {"silver.rfea_ranking": "rfea_athlete_id STRING,\n_updated_at TIMESTAMP"},
+    )
+    monkeypatch.setattr(
+        evolution,
+        "MANUAL_CHANGES",
+        [
+            {
+                "id": "silver_rfea_ranking_set_tblproperties_column_mapping_v01",
+                "table": "silver.rfea_ranking",
+                "op": "set_tblproperties",
+                "params": {
+                    "properties": {
+                        "delta.columnMapping.mode": "name",
+                        "delta.minReaderVersion": "2",
+                        "delta.minWriterVersion": "5",
+                    }
+                },
+            },
+            {
+                "id": "silver_rfea_ranking_rename_athlete_id_to_rfea_athlete_id_v01",
+                "table": "silver.rfea_ranking",
+                "op": "rename_column",
+                "params": {"old": "athlete_id", "new": "rfea_athlete_id"},
+            },
+            {
+                "id": "silver_rfea_ranking_drop_duplicate_athlete_id_v01",
+                "table": "silver.rfea_ranking",
+                "op": "drop_column",
+                "params": {"column": "athlete_id"},
+            },
+        ],
+    )
+
+    stats = evolution.run(dry_run=False)
+
+    assert fake.sql_calls[0].startswith(
+        "ALTER TABLE silver.rfea_ranking SET TBLPROPERTIES"
+    )
+    assert "RENAME COLUMN athlete_id TO rfea_athlete_id" not in "\n".join(fake.sql_calls)
+    assert fake.sql_calls[1] == "ALTER TABLE silver.rfea_ranking DROP COLUMN athlete_id"
+    assert stats["manual_applied"] == 2
+    assert stats["manual_skipped"] == 1
+
+
 def test_rename_inference_confident_manual_alias_match():
     proposals = evolution._infer_rename_proposals(
         table="silver.adr_progress",

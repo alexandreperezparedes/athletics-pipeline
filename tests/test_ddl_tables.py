@@ -72,9 +72,10 @@ def test_rfea_tables_declared():
 
 def test_rfea_silver_schema_includes_source_backed_dimensions():
     ddl = SILVER_TABLES["silver.rfea_ranking"]
+    declared_columns = {line.strip().split()[0] for line in ddl.splitlines() if line.strip()}
 
-    assert "rfea_athlete_id" in ddl
-    assert "athlete_id" in ddl
+    assert "rfea_athlete_id" in declared_columns
+    assert "athlete_id" not in declared_columns
     assert "event_key" in ddl
     assert "season" in ddl
     assert "style_code" in ddl
