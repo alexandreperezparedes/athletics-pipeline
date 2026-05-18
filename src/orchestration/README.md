@@ -8,6 +8,8 @@ Quick run:
 uv run python -m src.orchestration.flows athletes
 uv run python -m src.orchestration.flows sprint-trials --layer silver gold --date 20251117
 uv run python -m src.orchestration.flows adr --collections encoder_sessions
+uv run python -m src.orchestration.flows rfea-ranking --mode season --season 2025
+uv run python -m src.orchestration.flows export-sync --profile sample
 ```
 
 Catalog DDL:
