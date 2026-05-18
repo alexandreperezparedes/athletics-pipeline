@@ -61,19 +61,9 @@ class ExportSyncFlow(BaseFlow):
 
     def __init__(self) -> None:
         super().__init__()
+        self.task_sync = self.make_task(self._sync_exports, task_name="export_sync_sync")
 
-    def run(self, profile: str, emit_metrics: bool = True) -> Dict[str, Any]:
-        """Sync exports from profile to website data directory.
-
-        Args:
-            profile: Export profile name ('sample' or 'real')
-
-        Returns:
-            Dict mapping source entity names to sync results (file path or error)
-
-        Raises:
-            ValueError: If any required export source is missing
-        """
+    def _sync_exports(self, profile: str) -> Dict[str, str]:
         results: Dict[str, str] = {}
         errors: List[str] = []
         plans: List[Tuple[str, Path, str]] = []
@@ -133,11 +123,33 @@ class ExportSyncFlow(BaseFlow):
         logger.info(
             f"[export-sync] profile={profile}: synced {len(results)} entities to {website_data_dir}"
         )
+        return results
+
+    def run(
+        self,
+        profile: str,
+        emit_metrics: bool = True,
+        dependencies: bool = True,
+    ) -> Dict[str, Any]:
+        """Sync exports from profile to website data directory.
+
+        Args:
+            profile: Export profile name ('sample' or 'real')
+
+        Returns:
+            Dict mapping source entity names to sync results (file path or error)
+
+        Raises:
+            ValueError: If any required export source is missing
+        """
+        results = self.task_sync(profile)
         self.publish_run_summary(
             title="export-sync run summary",
             details={"profile": profile, "synced": sorted(results)},
             emit_metrics=emit_metrics,
         )
+        if dependencies:
+            self._cascade(None)
         return results
 
     def add_subparser(self, sub: Any) -> None:
@@ -150,10 +162,11 @@ class ExportSyncFlow(BaseFlow):
             metavar="PROFILE",
             help="Export profile (sample or real)",
         )
+        p.add_argument("--no-dependencies", dest="dependencies", action="store_false", default=True)
         p.set_defaults(func=self._run_from_args)
 
     def _run_from_args(self, args: argparse.Namespace) -> int:
-        self(profile=args.profile)
+        self.run(profile=args.profile, dependencies=args.dependencies)
         return 0
 
 
@@ -167,6 +180,7 @@ if __name__ == "__main__":
         metavar="PROFILE",
         help="Export profile (sample or real)",
     )
+    parser.add_argument("--no-dependencies", dest="dependencies", action="store_false", default=True)
     args = parser.parse_args()
 
-    ExportSyncFlow()(profile=args.profile)
+    ExportSyncFlow().run(profile=args.profile, dependencies=args.dependencies)

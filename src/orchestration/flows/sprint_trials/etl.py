@@ -247,6 +247,7 @@ class SprintTrialsFlow(BaseFlow):
         export: bool = False,
         export_profile: Optional[str] = None,
         emit_metrics: bool = True,
+        dependencies: bool = True,
     ) -> Dict[str, Any]:
         _layers = set(layers or ALL_LAYERS)
         bronze_paths = silver_df = gold_df = None
@@ -278,6 +279,8 @@ class SprintTrialsFlow(BaseFlow):
             },
             emit_metrics=emit_metrics,
         )
+        if dependencies:
+            self._cascade(layers)
         return {"bronze": bronze_paths, "silver": silver_df, "gold": gold_df}
 
     def add_subparser(self, sub: Any) -> None:
@@ -293,10 +296,11 @@ class SprintTrialsFlow(BaseFlow):
         )
         p.add_argument("--date", default=None, help="Bronze partition date YYYYMMDD")
         p.add_argument("--export", action="store_true", default=False)
+        p.add_argument("--no-dependencies", dest="dependencies", action="store_false", default=True)
         p.set_defaults(func=self._run_from_args)
 
     def _run_from_args(self, args: argparse.Namespace) -> int:
-        self(layers=args.layers, date=args.date, export=args.export)
+        self.run(layers=args.layers, date=args.date, export=args.export, dependencies=args.dependencies)
         return 0
 
 
@@ -317,6 +321,12 @@ if __name__ == "__main__":
         "--date", default=None, help="Bronze partition date YYYYMMDD (silver/gold only)"
     )
     parser.add_argument("--export", action="store_true", default=False)
+    parser.add_argument("--no-dependencies", dest="dependencies", action="store_false", default=True)
     args = parser.parse_args()
 
-    SprintTrialsFlow()(layers=args.layers, date=args.date, export=args.export)
+    SprintTrialsFlow().run(
+        layers=args.layers,
+        date=args.date,
+        export=args.export,
+        dependencies=args.dependencies,
+    )

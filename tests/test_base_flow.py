@@ -146,7 +146,7 @@ class TestDependantCascade:
             name = "downstream"
 
             def run(self, layers=None, **kwargs):
-                invocations.append(("downstream", tuple(layers or ())))
+                invocations.append(("downstream", tuple(layers or ()), kwargs))
                 return {"layers": list(layers or [])}
 
             def add_subparser(self, sub):
@@ -163,9 +163,11 @@ class TestDependantCascade:
             def add_subparser(self, sub):
                 pass
 
-        Upstream()(layers=["silver"])
-        assert ("upstream", ("silver",))   in invocations
-        assert ("downstream", ("gold",))   in invocations
+        upstream = Upstream()
+        upstream.run(layers=["silver"])
+        upstream._cascade(["silver"])
+        assert ("upstream", ("silver",)) in invocations
+        assert ("downstream", ("gold",), {"dependencies": False}) in invocations
 
     def test_dependant_does_not_run_when_trigger_layer_not_executed(self):
         from src.orchestration.core.base_flow import BaseFlow, Dependant

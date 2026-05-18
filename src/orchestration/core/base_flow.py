@@ -73,9 +73,9 @@ class TaskWrapper:
 class Dependant:
     """Layer-precise downstream dependency declaration.
 
-    When the upstream flow runs `triggered_by_layer`, the runner invokes
-    `flow_factory().__call__(layers=layers_to_run)` after the upstream
-    completes.
+    When the upstream flow runs `triggered_by_layer`, the cascade invokes
+    `flow_factory().run(layers=layers_to_run, dependencies=False)` after the
+    upstream completes.
     """
     flow_factory: Callable[[], "BaseFlow"]
     triggered_by_layer: str
@@ -103,12 +103,7 @@ class BaseFlow(ABC):
     def add_subparser(self, sub: Any) -> None: ...
 
     def __call__(self, **kwargs: Any) -> Any:
-        if PREFECT_AVAILABLE and not _prefect_context_active():
-            result = self.run(**kwargs)
-        else:
-            result = self._flow(**kwargs)
-        self._cascade(kwargs.get("layers"))
-        return result
+        return self.run(**kwargs)
 
     @staticmethod
     def resolve_export_destination(export_filename: str, profile: Optional[str] = None) -> str:
@@ -158,4 +153,7 @@ class BaseFlow(ABC):
         executed = set(layers) if layers else set(ALL_LAYERS)
         for dependant in self.dependants:
             if dependant.triggered_by_layer in executed:
-                dependant.flow_factory()(layers=list(dependant.layers_to_run))
+                dependant.flow_factory().run(
+                    layers=list(dependant.layers_to_run),
+                    dependencies=False,
+                )

@@ -7,41 +7,63 @@ from src.orchestration.flows.rfea_ranking.etl import RfeaRankingFlow
 from src.orchestration.flows.sprint_trials.etl import SprintTrialsFlow
 
 
-def _assert_handler_uses_callable(monkeypatch, flow, args):
+def _assert_handler_uses_run(monkeypatch, flow, args):
     calls = []
 
-    def fake_call(self, **kwargs):
+    def fake_run(**kwargs):
         calls.append(kwargs)
         return {"ok": True}
 
-    def forbidden_run(**kwargs):
-        raise AssertionError("handler called run directly")
+    def forbidden_call(self, **kwargs):
+        raise AssertionError("handler called flow callable")
 
-    monkeypatch.setattr(type(flow), "__call__", fake_call)
-    monkeypatch.setattr(flow, "run", forbidden_run)
+    monkeypatch.setattr(type(flow), "__call__", forbidden_call)
+    monkeypatch.setattr(flow, "run", fake_run)
 
     assert flow._run_from_args(args) == 0
     assert len(calls) == 1
 
 
-def test_athletes_handler_uses_callable(monkeypatch):
-    _assert_handler_uses_callable(
+def _assert_handler_passes_dependencies_flag(monkeypatch, flow, args, expected):
+    calls = []
+
+    def fake_run(**kwargs):
+        calls.append(kwargs)
+        return {"ok": True}
+
+    monkeypatch.setattr(flow, "run", fake_run)
+
+    assert flow._run_from_args(args) == 0
+    assert calls[0]["dependencies"] is expected
+
+
+def test_athletes_handler_uses_run(monkeypatch):
+    _assert_handler_uses_run(
         monkeypatch,
         AthletesFlow(),
-        argparse.Namespace(layers=["silver"], date=None, export=False),
+        argparse.Namespace(layers=["silver"], date=None, export=False, dependencies=True),
     )
 
 
-def test_sprint_trials_handler_uses_callable(monkeypatch):
-    _assert_handler_uses_callable(
+def test_athletes_handler_passes_no_dependencies(monkeypatch):
+    _assert_handler_passes_dependencies_flag(
+        monkeypatch,
+        AthletesFlow(),
+        argparse.Namespace(layers=["silver"], date=None, export=False, dependencies=False),
+        False,
+    )
+
+
+def test_sprint_trials_handler_uses_run(monkeypatch):
+    _assert_handler_uses_run(
         monkeypatch,
         SprintTrialsFlow(),
-        argparse.Namespace(layers=["gold"], date=None, export=False),
+        argparse.Namespace(layers=["gold"], date=None, export=False, dependencies=True),
     )
 
 
-def test_adr_handler_uses_callable(monkeypatch):
-    _assert_handler_uses_callable(
+def test_adr_handler_uses_run(monkeypatch):
+    _assert_handler_uses_run(
         monkeypatch,
         AdrFlow(),
         argparse.Namespace(
@@ -51,12 +73,13 @@ def test_adr_handler_uses_callable(monkeypatch):
             user=None,
             password=None,
             export=False,
+            dependencies=True,
         ),
     )
 
 
-def test_rfea_handler_uses_callable(monkeypatch):
-    _assert_handler_uses_callable(
+def test_rfea_handler_uses_run(monkeypatch):
+    _assert_handler_uses_run(
         monkeypatch,
         RfeaRankingFlow(),
         argparse.Namespace(
@@ -75,13 +98,14 @@ def test_rfea_handler_uses_callable(monkeypatch):
             reuse_filters=None,
             date=None,
             export=False,
+            dependencies=True,
         ),
     )
 
 
-def test_export_sync_handler_uses_callable(monkeypatch):
-    _assert_handler_uses_callable(
+def test_export_sync_handler_uses_run(monkeypatch):
+    _assert_handler_uses_run(
         monkeypatch,
         ExportSyncFlow(),
-        argparse.Namespace(profile="real"),
+        argparse.Namespace(profile="real", dependencies=True),
     )

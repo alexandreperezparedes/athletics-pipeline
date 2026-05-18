@@ -11,7 +11,7 @@ def test_emit_metrics_false_does_not_publish(monkeypatch):
         lambda *args, **kwargs: published.append(kwargs),
     )
 
-    flow.run(layers=["silver"], emit_metrics=False)
+    flow.run(layers=["silver"], emit_metrics=False, dependencies=False)
 
     assert published == []
 
@@ -26,7 +26,7 @@ def test_emit_metrics_true_publishes_layers(monkeypatch):
         lambda *args, **kwargs: published.append(kwargs),
     )
 
-    flow.run(layers=["silver"], emit_metrics=True)
+    flow.run(layers=["silver"], emit_metrics=True, dependencies=False)
 
     assert len(published) == 1
     assert "silver" in published[0]["markdown"]

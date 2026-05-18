@@ -156,6 +156,7 @@ class AdrFlow(BaseFlow):
         export: bool = False,
         export_profile: Optional[str] = None,
         emit_metrics: bool = True,
+        dependencies: bool = True,
     ) -> Dict[str, Dict[str, Any]]:
         _user = user or os.environ.get("ADR_USER", "")
         _password = password or os.environ.get("ADR_PASSWORD", "")
@@ -210,6 +211,8 @@ class AdrFlow(BaseFlow):
             },
             emit_metrics=emit_metrics,
         )
+        if dependencies:
+            self._cascade(layers)
         return results
 
     def add_subparser(self, sub: Any) -> None:
@@ -227,16 +230,18 @@ class AdrFlow(BaseFlow):
         p.add_argument("--user", default=None)
         p.add_argument("--password", default=None)
         p.add_argument("--export", action="store_true", default=False)
+        p.add_argument("--no-dependencies", dest="dependencies", action="store_false", default=True)
         p.set_defaults(func=self._run_from_args)
 
     def _run_from_args(self, args: argparse.Namespace) -> int:
-        self(
+        self.run(
             collections=args.collections,
             layers=args.layers,
             date=args.date,
             user=args.user,
             password=args.password,
             export=args.export,
+            dependencies=args.dependencies,
         )
         return 0
 
@@ -263,13 +268,15 @@ if __name__ == "__main__":
     parser.add_argument("--user", default=None)
     parser.add_argument("--password", default=None)
     parser.add_argument("--export", action="store_true", default=False)
+    parser.add_argument("--no-dependencies", dest="dependencies", action="store_false", default=True)
     args = parser.parse_args()
 
-    AdrFlow()(
+    AdrFlow().run(
         collections=args.collections,
         layers=args.layers,
         date=args.date,
         user=args.user,
         password=args.password,
         export=args.export,
+        dependencies=args.dependencies,
     )
