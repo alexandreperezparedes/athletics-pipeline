@@ -7,6 +7,10 @@ paths:
   # Bronze: Raw data as-is from source
   bronze: "data/bronze"
 
+  # Spark warehouse and embedded metastore locations
+  warehouse: "data/warehouse"
+  metastore: "data/metastore"
+
   # Support directories
   sample: "data/export/sample"
   logs: "logs"

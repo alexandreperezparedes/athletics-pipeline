@@ -55,7 +55,7 @@ class AthletesFlow(BaseFlow):
         super().__init__()
         self.task_bronze = self.make_task(self._ingest, task_name="athletes_bronze")
         self.task_silver = self.make_task(self._silver, task_name="athletes_silver")
-        self.task_gold   = self.make_task(self._gold,   task_name="athletes_gold")
+        self.task_gold = self.make_task(self._gold, task_name="athletes_gold")
         self.task_export = self.make_task(self._export_gold, task_name="athletes_export")
 
     def _ingest(
@@ -76,7 +76,8 @@ class AthletesFlow(BaseFlow):
         from .queries import ATHLETES_STEPS
 
         silver_steps = ATHLETES_STEPS["athletes"]["silver"]
-        entity_dir = os.path.join(bronze_base or config.paths["bronze"], "athletes")
+        bronze_root = config.resolve_path(bronze_base) if bronze_base else config.path("bronze")
+        entity_dir = os.path.join(bronze_root, "athletes")
 
         if date:
             df = CSVConnector().run(entity_dir, date=date, mode="exact", sep=";")
@@ -107,7 +108,8 @@ class AthletesFlow(BaseFlow):
             from src.orchestration.flows.athletes.queries import ATHLETES_STEPS  # type: ignore
 
         gold_steps = ATHLETES_STEPS["athletes"]["gold"]
-        entity_dir = os.path.join(bronze_base or config.paths["bronze"], "athletes")
+        bronze_root = config.resolve_path(bronze_base) if bronze_base else config.path("bronze")
+        entity_dir = os.path.join(bronze_root, "athletes")
 
         if date:
             df = CSVConnector().run(entity_dir, date=date, mode="exact", sep=";")
@@ -162,7 +164,11 @@ class AthletesFlow(BaseFlow):
         if "gold" in _layers:
             gold_df = self.task_gold(date, bronze_base)
 
-        if export and gold_df is not None and not getattr(gold_df, "isEmpty", lambda: gold_df.rdd.isEmpty())():
+        if (
+            export
+            and gold_df is not None
+            and not getattr(gold_df, "isEmpty", lambda: gold_df.rdd.isEmpty())()
+        ):
             self.task_export(gold_df, EXPORT_FILENAMES["athletes"], export_profile)
 
         logger.info(f"[athletes] layers {sorted(_layers)} complete")
@@ -182,8 +188,12 @@ class AthletesFlow(BaseFlow):
     def add_subparser(self, sub: Any) -> None:
         p = sub.add_parser(self.name, help=self.help)
         p.add_argument(
-            "--layer", dest="layers", nargs="+",
-            choices=list(ALL_LAYERS), default=None, metavar="LAYER",
+            "--layer",
+            dest="layers",
+            nargs="+",
+            choices=list(ALL_LAYERS),
+            default=None,
+            metavar="LAYER",
             help="Layers to run (bronze silver gold). Defaults to all three.",
         )
         p.add_argument("--date", default=None, help="Bronze partition date YYYYMMDD")
@@ -200,17 +210,25 @@ class AthletesFlow(BaseFlow):
 from ...core.base_flow import Dependant  # noqa: E402
 
 AthletesFlow.dependants = [
-    Dependant(AthletesFlow._sprint_trials_factory, triggered_by_layer="silver", layers_to_run=["gold"]),
-    Dependant(AthletesFlow._adr_factory,           triggered_by_layer="silver", layers_to_run=["gold"]),
-    Dependant(AthletesFlow._rfea_ranking_factory,  triggered_by_layer="silver", layers_to_run=["gold"]),
+    Dependant(
+        AthletesFlow._sprint_trials_factory, triggered_by_layer="silver", layers_to_run=["gold"]
+    ),
+    Dependant(AthletesFlow._adr_factory, triggered_by_layer="silver", layers_to_run=["gold"]),
+    Dependant(
+        AthletesFlow._rfea_ranking_factory, triggered_by_layer="silver", layers_to_run=["gold"]
+    ),
 ]
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog="athletes_etl", description="Athletes dimension pipeline")
     parser.add_argument(
-        "--layer", dest="layers", nargs="+", choices=list(ALL_LAYERS),
-        default=None, metavar="LAYER",
+        "--layer",
+        dest="layers",
+        nargs="+",
+        choices=list(ALL_LAYERS),
+        default=None,
+        metavar="LAYER",
         help="Layers to run (bronze silver gold). Defaults to all three.",
     )
     parser.add_argument("--date", default=None, help="Bronze partition date YYYYMMDD")

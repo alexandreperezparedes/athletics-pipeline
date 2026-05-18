@@ -1,4 +1,19 @@
-# Reverse Engineering Analysis — ADR Encoder App
+# ADR Encoder Firestore Data Model
+
+## Purpose and Scope
+
+This document records the public client-side Firebase structure used by ADR Encoder so
+the athletics pipeline can transform authenticated Firestore exports reproducibly. It is
+not an access guide, bypass guide, or security assessment.
+
+All data access still requires a valid Firebase user account, email/password
+authentication, and the project's Firestore security rules. Firebase Web API keys and
+project identifiers are client configuration values, not admin credentials or service
+account secrets. Keep operational credentials in local environment variables such as
+`ADR_USER` and `ADR_PASSWORD`; never commit them.
+
+The goal here is schema compatibility: mapping ADR's persisted training, progress, and
+profile documents into the ETL's bronze, silver, and gold tables.
 
 ## Overview
 

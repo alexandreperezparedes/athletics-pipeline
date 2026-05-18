@@ -54,6 +54,11 @@ class TestSyncMapping:
         key = ("adr/jumping_sessions", "adr_jumping.json")
         assert SYNC_MAPPING[key] == "adr_jumping.json"
 
+    def test_rfea_ranking_maps_to_rfea_ranking_json(self):
+        """rfea_ranking should map to rfea_ranking.json."""
+        key = ("rfea_ranking", "rfea_ranking.json")
+        assert SYNC_MAPPING[key] == "rfea_ranking.json"
+
 
 class TestExportSyncFlowRun:
     """Test the full run method behavior."""
@@ -77,12 +82,16 @@ class TestExportSyncFlowRun:
         """Should attempt to sync all entities in SYNC_MAPPING."""
         profile_dir = tmp_path / "data" / "sample"
         profile_dir.mkdir(parents=True)
-        self._seed_exports(profile_dir, [
-            "athletes.json",
-            "sprint_trials.json",
-            "adr_encoder.json",
-            "adr_jumping.json",
-        ])
+        self._seed_exports(
+            profile_dir,
+            [
+                "athletes.json",
+                "sprint_trials.json",
+                "adr_encoder.json",
+                "adr_jumping.json",
+                "rfea_ranking.json",
+            ],
+        )
         monkeypatch.setattr(export_sync, "_project_root", lambda: tmp_path / "repo")
         self._set_exports_config(monkeypatch, profile_dir)
 
@@ -93,6 +102,7 @@ class TestExportSyncFlowRun:
         assert "sprint_trials" in results
         assert "adr/encoder_sessions" in results
         assert "adr/jumping_sessions" in results
+        assert "rfea_ranking" in results
 
     def test_fails_when_source_dir_missing(self, tmp_path, monkeypatch):
         """Should fail when export directory doesn't exist."""
@@ -111,21 +121,31 @@ class TestExportSyncFlowRun:
         """Sync should write files to website/data directory (implicitly tested via successful sync)."""
         profile_dir = tmp_path / "data" / "sample"
         profile_dir.mkdir(parents=True)
-        self._seed_exports(profile_dir, [
-            "athletes.json",
-            "sprint_trials.json",
-            "adr_encoder.json",
-            "adr_jumping.json",
-        ])
+        self._seed_exports(
+            profile_dir,
+            [
+                "athletes.json",
+                "sprint_trials.json",
+                "adr_encoder.json",
+                "adr_jumping.json",
+                "rfea_ranking.json",
+            ],
+        )
         monkeypatch.setattr(export_sync, "_project_root", lambda: tmp_path / "repo")
         self._set_exports_config(monkeypatch, profile_dir)
 
         flow = ExportSyncFlow()
         results = flow.run(profile="sample")
 
-        assert len(results) == 4
+        assert len(results) == 5
         for entity_name in results:
-            assert entity_name in ["athletes", "sprint_trials", "adr/encoder_sessions", "adr/jumping_sessions"]
+            assert entity_name in [
+                "athletes",
+                "sprint_trials",
+                "adr/encoder_sessions",
+                "adr/jumping_sessions",
+                "rfea_ranking",
+            ]
 
     def test_run_writes_to_repo_anchored_website_data_when_cwd_changes(self, tmp_path, monkeypatch):
         repo_root = tmp_path / "repo"
@@ -138,7 +158,9 @@ class TestExportSyncFlowRun:
         monkeypatch.chdir(off_root)
         monkeypatch.setattr(export_sync, "_project_root", lambda: repo_root)
         self._set_exports_config(monkeypatch, profile_dir)
-        monkeypatch.setattr(export_sync, "SYNC_MAPPING", {("athletes", "athletes.json"): "athletes.json"})
+        monkeypatch.setattr(
+            export_sync, "SYNC_MAPPING", {("athletes", "athletes.json"): "athletes.json"}
+        )
 
         flow = ExportSyncFlow()
         results = flow.run(profile="sample")
@@ -166,7 +188,9 @@ class TestExportSyncFlowRun:
                 "paths": {},
             },
         )
-        monkeypatch.setattr(export_sync, "SYNC_MAPPING", {("athletes", "athletes.json"): "athletes.json"})
+        monkeypatch.setattr(
+            export_sync, "SYNC_MAPPING", {("athletes", "athletes.json"): "athletes.json"}
+        )
 
         flow = ExportSyncFlow()
         results = flow.run(profile="sample")
@@ -175,7 +199,9 @@ class TestExportSyncFlowRun:
         assert (repo_root / "website" / "data" / "athletes.json").exists()
         assert not (off_root / "website" / "data" / "athletes.json").exists()
 
-    def test_run_export_sync_does_not_write_anything_if_one_source_missing(self, tmp_path, monkeypatch):
+    def test_run_export_sync_does_not_write_anything_if_one_source_missing(
+        self, tmp_path, monkeypatch
+    ):
         repo_root = tmp_path / "repo"
         profile_dir = repo_root / "data" / "sample"
         profile_dir.mkdir(parents=True)
@@ -246,7 +272,9 @@ class TestExportSyncFlowRun:
 
         monkeypatch.setattr(export_sync, "_project_root", lambda: repo_root)
         self._set_exports_config(monkeypatch, profile_dir)
-        monkeypatch.setattr(export_sync, "SYNC_MAPPING", {("athletes", "athletes.json"): "athletes.json"})
+        monkeypatch.setattr(
+            export_sync, "SYNC_MAPPING", {("athletes", "athletes.json"): "athletes.json"}
+        )
 
         flow = ExportSyncFlow()
         flow.run(profile="sample")

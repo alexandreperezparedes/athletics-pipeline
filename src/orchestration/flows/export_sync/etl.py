@@ -32,6 +32,7 @@ SYNC_MAPPING = {
     ("adr/jumping_sessions", EXPORT_FILENAMES["jumping_sessions"]): EXPORT_FILENAMES[
         "jumping_sessions"
     ],
+    ("rfea_ranking", EXPORT_FILENAMES["rfea_ranking"]): EXPORT_FILENAMES["rfea_ranking"],
 }
 
 
