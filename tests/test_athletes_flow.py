@@ -87,6 +87,7 @@ class TestAthletesFlowBronze:
             layers=["bronze"],
             raw_base=str(tmp_raw_csv / "raw"),
             bronze_base=str(tmp_raw_csv / "bronze"),
+            dependencies=False,
         )
         bronze_dir = tmp_raw_csv / "bronze" / "athletes"
         partitions = [
@@ -108,6 +109,7 @@ class TestAthletesFlowSilver:
             layers=["bronze", "silver"],
             raw_base=str(tmp_raw_csv / "raw"),
             bronze_base=str(tmp_raw_csv / "bronze"),
+            dependencies=False,
         )
         silver = config.get_spark().table("silver.athletes")
 
@@ -127,6 +129,7 @@ class TestAthletesFlowSilver:
             layers=["bronze", "silver"],
             raw_base=str(tmp_raw_csv / "raw"),
             bronze_base=str(tmp_raw_csv / "bronze"),
+            dependencies=False,
         )
         silver = config.get_spark().table("silver.athletes")
 
@@ -145,6 +148,7 @@ class TestAthletesFlowSilver:
             layers=["bronze", "silver"],
             raw_base=str(tmp_raw_csv / "raw"),
             bronze_base=str(tmp_raw_csv / "bronze"),
+            dependencies=False,
         )
         silver = config.get_spark().table("silver.athletes")
 
@@ -166,6 +170,7 @@ class TestAthletesFlowGold:
             layers=["bronze", "silver", "gold"],
             raw_base=str(tmp_raw_csv / "raw"),
             bronze_base=str(tmp_raw_csv / "bronze"),
+            dependencies=False,
         )
         gold = config.get_spark().table("gold.athletes")
         assert gold.count() == 3
@@ -181,6 +186,7 @@ class TestAthletesFlowGold:
             layers=["bronze", "silver", "gold"],
             raw_base=str(tmp_raw_csv / "raw"),
             bronze_base=str(tmp_raw_csv / "bronze"),
+            dependencies=False,
         )
         gold = config.get_spark().table("gold.athletes")
         assert gold.schema["id"].dataType.typeName() == "integer"
@@ -205,7 +211,7 @@ class TestCascade:
             def __init__(self, name: str) -> None:
                 self.name = name
 
-            def __call__(self, **kwargs):
+            def run(self, **kwargs):
                 invocations.append((self.name, kwargs))
 
         fake_dependants = [
@@ -215,7 +221,7 @@ class TestCascade:
         ]
         monkeypatch.setattr(AthletesFlow, "dependants", fake_dependants)
 
-        AthletesFlow()(
+        AthletesFlow().run(
             layers=["bronze", "silver"],
             raw_base=str(tmp_raw_csv / "raw"),
             bronze_base=str(tmp_raw_csv / "bronze"),
@@ -225,19 +231,18 @@ class TestCascade:
         assert "sprint_trials" in names
         assert "adr" in names
         assert invocations == [
-            ("sprint_trials", {"layers": ["gold"]}),
-            ("adr", {"layers": ["gold"]}),
-            ("rfea_ranking", {"layers": ["gold"]}),
+            ("sprint_trials", {"layers": ["gold"], "dependencies": False}),
+            ("adr", {"layers": ["gold"], "dependencies": False}),
+            ("rfea_ranking", {"layers": ["gold"], "dependencies": False}),
         ]
 
-    def test_athletes_bronze_only_does_not_cascade(self, tmp_raw_csv, monkeypatch):
-        """Cascade fires only when the trigger layer (silver) is in executed layers."""
+    def test_athletes_silver_can_skip_cascade(self, tmp_raw_csv, monkeypatch):
         from src.orchestration.core.base_flow import Dependant
 
         invocations: list = []
 
         class FakeFlow:
-            def __call__(self, **kwargs):
+            def run(self, **kwargs):
                 invocations.append(kwargs)
 
         monkeypatch.setattr(
@@ -246,7 +251,32 @@ class TestCascade:
             [Dependant(lambda: FakeFlow(), "silver", ["gold"])],
         )
 
-        AthletesFlow()(
+        AthletesFlow().run(
+            layers=["bronze", "silver"],
+            raw_base=str(tmp_raw_csv / "raw"),
+            bronze_base=str(tmp_raw_csv / "bronze"),
+            dependencies=False,
+        )
+
+        assert invocations == []
+
+    def test_athletes_bronze_only_does_not_cascade(self, tmp_raw_csv, monkeypatch):
+        """Cascade fires only when the trigger layer (silver) is in executed layers."""
+        from src.orchestration.core.base_flow import Dependant
+
+        invocations: list = []
+
+        class FakeFlow:
+            def run(self, **kwargs):
+                invocations.append(kwargs)
+
+        monkeypatch.setattr(
+            AthletesFlow,
+            "dependants",
+            [Dependant(lambda: FakeFlow(), "silver", ["gold"])],
+        )
+
+        AthletesFlow().run(
             layers=["bronze"],
             raw_base=str(tmp_raw_csv / "raw"),
             bronze_base=str(tmp_raw_csv / "bronze"),

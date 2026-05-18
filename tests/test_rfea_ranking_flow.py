@@ -606,7 +606,9 @@ def test_run_exports_gold_as_json_array(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(flow, "task_gold", lambda df: gold_df)
     monkeypatch.setattr("src.orchestration.flows.rfea_ranking.etl.JSONSink", lambda: FakeSink())
     monkeypatch.setattr(
-        flow, "resolve_export_destination", lambda filename: str(tmp_path / filename)
+        flow,
+        "resolve_export_destination",
+        lambda filename, profile=None: str(tmp_path / filename),
     )
 
     result = flow.run(layers=["silver", "gold"], export=True)

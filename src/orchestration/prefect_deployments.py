@@ -1,0 +1,135 @@
+"""Thin Prefect deployment entrypoints for local orchestration."""
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from .core.builder import _wrap_as_flow
+from .core.runtime import deployment_export_profile
+from .flows import (
+    AdrFlow,
+    AthletesFlow,
+    ExportSyncFlow,
+    RfeaRankingFlow,
+    SprintTrialsFlow,
+)
+
+
+def athletes(
+    layers: Optional[List[str]] = None,
+    date: Optional[str] = None,
+    export: bool = False,
+    export_profile: Optional[str] = None,
+    emit_metrics: bool = True,
+    dependencies: bool = True,
+) -> Dict[str, Any]:
+    return AthletesFlow().run(
+        layers=layers,
+        date=date,
+        export=export,
+        export_profile=export_profile or deployment_export_profile(),
+        emit_metrics=emit_metrics,
+        dependencies=dependencies,
+    )
+
+
+def sprint_trials(
+    layers: Optional[List[str]] = None,
+    date: Optional[str] = None,
+    export: bool = False,
+    export_profile: Optional[str] = None,
+    emit_metrics: bool = True,
+    dependencies: bool = True,
+) -> Dict[str, Any]:
+    return SprintTrialsFlow().run(
+        layers=layers,
+        date=date,
+        export=export,
+        export_profile=export_profile or deployment_export_profile(),
+        emit_metrics=emit_metrics,
+        dependencies=dependencies,
+    )
+
+
+def adr(
+    collections: Optional[List[str]] = None,
+    user: Optional[str] = None,
+    password: Optional[str] = None,
+    layers: Optional[List[str]] = None,
+    date: Optional[str] = None,
+    export: bool = False,
+    export_profile: Optional[str] = None,
+    emit_metrics: bool = True,
+    dependencies: bool = True,
+) -> Dict[str, Dict[str, Any]]:
+    return AdrFlow().run(
+        collections=collections,
+        user=user,
+        password=password,
+        layers=layers,
+        date=date,
+        export=export,
+        export_profile=export_profile or deployment_export_profile(),
+        emit_metrics=emit_metrics,
+        dependencies=dependencies,
+    )
+
+
+def rfea_ranking(
+    layers: Optional[List[str]] = None,
+    mode: str = "full",
+    seasons: Optional[List[str]] = None,
+    discovery_mode: str = "ranking",
+    search_terms: Optional[List[str]] = None,
+    max_athletes: int = 5000,
+    max_pages: int = 100,
+    page_size: int = 4000,
+    max_pages_per_scope: int = 25,
+    include_foreign: bool = True,
+    all_modes: bool = False,
+    resume: bool = False,
+    reuse_filters: Optional[bool] = None,
+    date: Optional[str] = None,
+    export: bool = False,
+    export_profile: Optional[str] = None,
+    emit_metrics: bool = True,
+    dependencies: bool = True,
+) -> Dict[str, Any]:
+    return RfeaRankingFlow().run(
+        layers=layers,
+        mode=mode,
+        seasons=seasons,
+        discovery_mode=discovery_mode,
+        search_terms=search_terms,
+        max_athletes=max_athletes,
+        max_pages=max_pages,
+        page_size=page_size,
+        max_pages_per_scope=max_pages_per_scope,
+        include_foreign=include_foreign,
+        all_modes=all_modes,
+        resume=resume,
+        reuse_filters=reuse_filters,
+        date=date,
+        export=export,
+        export_profile=export_profile or deployment_export_profile(),
+        emit_metrics=emit_metrics,
+        dependencies=dependencies,
+    )
+
+
+def export_sync(
+    profile: Optional[str] = None,
+    emit_metrics: bool = True,
+    dependencies: bool = True,
+) -> Dict[str, Any]:
+    return ExportSyncFlow().run(
+        profile=profile or deployment_export_profile(),
+        emit_metrics=emit_metrics,
+        dependencies=dependencies,
+    )
+
+
+athletes = _wrap_as_flow(athletes, name="athletes")
+sprint_trials = _wrap_as_flow(sprint_trials, name="sprint-trials")
+adr = _wrap_as_flow(adr, name="adr")
+rfea_ranking = _wrap_as_flow(rfea_ranking, name="rfea-ranking")
+export_sync = _wrap_as_flow(export_sync, name="export-sync")

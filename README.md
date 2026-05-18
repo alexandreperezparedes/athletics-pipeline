@@ -91,6 +91,45 @@ notepad .env
 
 All pipelines are dispatched through the orchestration CLI: `python -m src.orchestration.flows`. Each registered `BaseFlow` subclass becomes a subcommand.
 
+## Local Prefect Orchestration
+
+The repository supports local Prefect Server deployments for manual orchestration and run tracking. Prefect Cloud is not required.
+
+```powershell
+uv run prefect server start
+uv run prefect work-pool create athletics-local --type process
+uv run prefect worker start --pool athletics-local
+uv run prefect deploy --all
+uv run prefect deployment run athletes/local
+```
+
+Deployments are named by flow and environment:
+
+```text
+athletes/local
+sprint-trials/local
+adr/local
+rfea-ranking/local
+export-sync/local
+```
+
+Schedules are defined but paused by default. Manual runs from the UI or CLI use the same deployment as future scheduled runs, so history stays in one place.
+
+Useful environment variables:
+
+```text
+PREFECT_API_URL=http://127.0.0.1:4200/api
+ATHLETICS_ENV=local
+ATHLETICS_WORK_POOL=athletics-local
+ATHLETICS_EXPORT_PROFILE=real
+ADR_USER=...
+ADR_PASSWORD=...
+```
+
+Normal Prefect deployments default exports to `real` so static sample exports are not overwritten. Use `export-sync/local` only when you explicitly want to publish generated exports to the website data directory.
+
+The mental model is similar to Databricks Asset Bundles: `prefect.yaml` is the deployment manifest, the local process work pool is the execution target, each deployment carries parameters and a paused schedule, and the flow code remains the reusable job implementation.
+
 ### Athletes
 ```powershell
 # Drop the roster CSV at data/raw/athletes/athletes.csv (header includes `aliases`, pipe-separated), then:
@@ -111,7 +150,7 @@ uv run python -m src.orchestration.flows sprint-trials --export                 
 
 ### ADR (Firebase)
 ```powershell
-# Set adr_user / adr_password in .env first.
+# Set ADR_USER / ADR_PASSWORD in .env first.
 uv run python -m src.orchestration.flows adr
 uv run python -m src.orchestration.flows adr --collections encoder_sessions
 uv run python -m src.orchestration.flows adr --layer silver gold --date 20260101
@@ -167,7 +206,7 @@ Common migration scenarios:
 from src.orchestration.flows.athletes.etl import AthletesFlow
 
 flow = AthletesFlow()
-result = flow.run(layers=["silver", "gold"])   # also triggers the dependant cascade after silver
+result = flow(layers=["silver", "gold"])   # also triggers the dependant cascade after silver
 result["gold"].show(5, truncate=False)
 ```
 

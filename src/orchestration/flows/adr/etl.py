@@ -62,6 +62,7 @@ class AdrFlow(BaseFlow):
         self.task_bronze = self.make_task(self._ingest, task_name="adr_bronze")
         self.task_silver = self.make_task(self._silver, task_name="adr_silver")
         self.task_gold   = self.make_task(self._gold,   task_name="adr_gold")
+        self.task_export = self.make_task(self._export_collection, task_name="adr_export_collection")
 
     def _ingest(self, collection: str, user: str, password: str) -> str:
         source_collection = ADR_STEPS[collection]["source_collection"]
@@ -120,6 +121,24 @@ class AdrFlow(BaseFlow):
         logger.info(f"[{collection}] Gold: {df.count()} rows")
         return df
 
+    def _export_collection(
+        self,
+        df: Any,
+        collection: str,
+        export_profile: Optional[str] = None,
+    ) -> Optional[str]:
+        export_filename = EXPORT_FILENAMES.get(collection)
+        if export_filename is None:
+            logger.info(f"[{collection}] export skipped: no canonical export mapping")
+            return None
+        dest = self.resolve_export_destination(export_filename, profile=export_profile)
+        JSONSink().run(df, dest, partitions=None, format="json")
+        logger.info(
+            f"[{collection}] exported Gold to JSON: {dest} "
+            f"(profile={export_profile or config.export_profile})"
+        )
+        return dest
+
     def run(
         self,
         collections: Optional[List[str]] = None,
@@ -128,9 +147,12 @@ class AdrFlow(BaseFlow):
         layers: Optional[List[str]] = None,
         date: Optional[str] = None,
         export: bool = False,
+        export_profile: Optional[str] = None,
+        emit_metrics: bool = True,
+        dependencies: bool = True,
     ) -> Dict[str, Dict[str, Any]]:
-        _user        = user     or os.environ.get("adr_user", "")
-        _password    = password or os.environ.get("adr_password", "")
+        _user = user or os.environ.get("ADR_USER", "")
+        _password = password or os.environ.get("ADR_PASSWORD", "")
         _collections = collections or list(ADR_STEPS)
         _layers      = set(layers or ALL_LAYERS)
 
@@ -151,19 +173,14 @@ class AdrFlow(BaseFlow):
                 silver_df = self.task_silver(collection, date)
 
             if "gold" in _layers:
-                source = silver_df if silver_df is not None else config.get_spark().table(f"silver.adr_{collection}")
+                source = config.get_spark().table(f"silver.adr_{collection}")
                 gold_df = self.task_gold(source, collection)
 
             if export and gold_df is not None and not gold_df.isEmpty():
-                export_filename = EXPORT_FILENAMES.get(collection)
-                if export_filename is None:
+                if self.task_export(gold_df, collection, export_profile) is None:
                     skipped_exports.append(collection)
-                    logger.info(f"[{collection}] export skipped: no canonical export mapping")
                 else:
-                    dest = self.resolve_export_destination(export_filename)
-                    JSONSink().run(gold_df, dest, partitions=None, format="json")
                     exported_collections.append(collection)
-                    logger.info(f"[{collection}] exported Gold to JSON: {dest} (profile={config.export_profile})")
 
             results[collection] = {
                 "bronze": bronze_path,
@@ -177,6 +194,18 @@ class AdrFlow(BaseFlow):
                 f"[adr] export summary: exported={exported_collections} skipped={skipped_exports}"
             )
 
+        self.publish_run_summary(
+            title="adr run summary",
+            details={
+                "collections": sorted(_collections),
+                "layers": sorted(_layers),
+                "export": export,
+                "export_profile": export_profile or config.export_profile,
+            },
+            emit_metrics=emit_metrics,
+        )
+        if dependencies:
+            self._cascade(layers)
         return results
 
     def add_subparser(self, sub: Any) -> None:
@@ -190,6 +219,7 @@ class AdrFlow(BaseFlow):
         p.add_argument("--user", default=None)
         p.add_argument("--password", default=None)
         p.add_argument("--export", action="store_true", default=False)
+        p.add_argument("--no-dependencies", dest="dependencies", action="store_false", default=True)
         p.set_defaults(func=self._run_from_args)
 
     def _run_from_args(self, args: argparse.Namespace) -> int:
@@ -200,6 +230,7 @@ class AdrFlow(BaseFlow):
             user=args.user,
             password=args.password,
             export=args.export,
+            dependencies=args.dependencies,
         )
         return 0
 
@@ -218,13 +249,15 @@ if __name__ == "__main__":
     parser.add_argument("--user", default=None)
     parser.add_argument("--password", default=None)
     parser.add_argument("--export", action="store_true", default=False)
+    parser.add_argument("--no-dependencies", dest="dependencies", action="store_false", default=True)
     args = parser.parse_args()
 
-    AdrFlow()(
+    AdrFlow().run(
         collections=args.collections,
         layers=args.layers,
         date=args.date,
         user=args.user,
         password=args.password,
         export=args.export,
+        dependencies=args.dependencies,
     )

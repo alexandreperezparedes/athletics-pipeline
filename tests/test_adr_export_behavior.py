@@ -39,3 +39,45 @@ def test_adr_export_skips_unmapped_collections_and_summarizes(monkeypatch, tmp_p
     assert exported_paths == [str(profile_root / "adr_encoder.json")]
     assert any("[progress] export skipped: no canonical export mapping" in message for message in messages)
     assert any("[adr] export summary: exported=['encoder_sessions'] skipped=['progress']" in message for message in messages)
+
+
+def test_adr_credentials_use_uppercase_env_only(monkeypatch):
+    from src.orchestration.flows.adr import etl as adr_etl
+
+    flow = AdrFlow()
+    captured = []
+    requested_keys = []
+
+    env_values = {
+        "ADR_USER": "upper-user",
+        "ADR_PASSWORD": "upper-pass",
+        "adr_user": "legacy-user",
+        "adr_password": "legacy-pass",
+    }
+
+    def fake_env_get(key, default=""):
+        requested_keys.append(key)
+        return env_values.get(key, default)
+
+    monkeypatch.setattr(adr_etl.os.environ, "get", fake_env_get)
+
+    monkeypatch.setattr(
+        flow,
+        "task_bronze",
+        lambda collection, user, password: captured.append((collection, user, password)),
+    )
+
+    flow.run(collections=["encoder_sessions"], layers=["bronze"])
+
+    assert captured == [("encoder_sessions", "upper-user", "upper-pass")]
+
+    captured.clear()
+    requested_keys.clear()
+    env_values["ADR_USER"] = ""
+    env_values["ADR_PASSWORD"] = ""
+
+    flow.run(collections=["encoder_sessions"], layers=["bronze"])
+
+    assert captured == [("encoder_sessions", "", "")]
+    assert "adr_user" not in requested_keys
+    assert "adr_password" not in requested_keys

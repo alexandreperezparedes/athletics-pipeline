@@ -4,7 +4,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .builder import _wrap_as_task, _wrap_as_flow, PREFECT_AVAILABLE
 from ...utils.config import config
@@ -35,16 +35,36 @@ class _ImmediateFuture:
         return self._result
 
 
+def _prefect_context_active() -> bool:
+    if not PREFECT_AVAILABLE:
+        return False
+    try:
+        from prefect.context import FlowRunContext, TaskRunContext  # type: ignore
+    except Exception:
+        return False
+    return FlowRunContext.get() is not None or TaskRunContext.get() is not None
+
+
 class TaskWrapper:
-    def __init__(self, task: Callable, is_prefect: bool) -> None:
+    def __init__(
+        self,
+        task: Callable,
+        is_prefect: bool,
+        raw_task: Optional[Callable] = None,
+    ) -> None:
         self._task = task
+        self._raw_task = raw_task or task
         self._is_prefect = is_prefect
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        if self._is_prefect and not _prefect_context_active():
+            return self._raw_task(*args, **kwargs)
         return self._task(*args, **kwargs)
 
     def submit(self, *args: Any, **kwargs: Any) -> Any:
         if self._is_prefect:
+            if not _prefect_context_active():
+                return _ImmediateFuture(self._raw_task(*args, **kwargs))
             return self._task.submit(*args, **kwargs)
         return _ImmediateFuture(self._task(*args, **kwargs))
 
@@ -53,9 +73,9 @@ class TaskWrapper:
 class Dependant:
     """Layer-precise downstream dependency declaration.
 
-    When the upstream flow runs `triggered_by_layer`, the runner invokes
-    `flow_factory().__call__(layers=layers_to_run)` after the upstream
-    completes.
+    When the upstream flow runs `triggered_by_layer`, the cascade invokes
+    `flow_factory().run(layers=layers_to_run, dependencies=False)` after the
+    upstream completes.
     """
     flow_factory: Callable[[], "BaseFlow"]
     triggered_by_layer: str
@@ -74,7 +94,7 @@ class BaseFlow(ABC):
         clean_name = fn.__name__.lstrip("_")
         name = task_name or f"{self.name}_{clean_name}"
         wrapped = _wrap_as_task(fn, name=name)
-        return TaskWrapper(wrapped, is_prefect=PREFECT_AVAILABLE)
+        return TaskWrapper(wrapped, is_prefect=PREFECT_AVAILABLE, raw_task=fn)
 
     @abstractmethod
     def run(self, **kwargs: Any) -> Any: ...
@@ -83,9 +103,7 @@ class BaseFlow(ABC):
     def add_subparser(self, sub: Any) -> None: ...
 
     def __call__(self, **kwargs: Any) -> Any:
-        result = self._flow(**kwargs)
-        self._cascade(kwargs.get("layers"))
-        return result
+        return self.run(**kwargs)
 
     @staticmethod
     def resolve_export_destination(export_filename: str, profile: Optional[str] = None) -> str:
@@ -109,10 +127,33 @@ class BaseFlow(ABC):
 
         return str(export_dir / export_filename)
 
+    def publish_run_summary(
+        self,
+        *,
+        title: str,
+        details: Dict[str, Any],
+        emit_metrics: bool = True,
+    ) -> None:
+        if not emit_metrics:
+            return
+        from .runtime import publish_markdown_artifact
+
+        lines = [f"# {title}", ""]
+        for key, value in details.items():
+            lines.append(f"- **{key}:** `{value}`")
+        publish_markdown_artifact(
+            key=f"{self.name.replace('_', '-')}-run-summary",
+            markdown="\n".join(lines),
+            description=f"{self.name} run summary",
+        )
+
     def _cascade(self, layers: Optional[List[str]]) -> None:
         if not self.dependants:
             return
         executed = set(layers) if layers else set(ALL_LAYERS)
         for dependant in self.dependants:
             if dependant.triggered_by_layer in executed:
-                dependant.flow_factory()(layers=list(dependant.layers_to_run))
+                dependant.flow_factory().run(
+                    layers=list(dependant.layers_to_run),
+                    dependencies=False,
+                )

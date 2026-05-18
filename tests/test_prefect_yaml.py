@@ -1,0 +1,65 @@
+from pathlib import Path
+
+import yaml
+
+
+def _prefect_yaml():
+    return yaml.safe_load(Path("prefect.yaml").read_text(encoding="utf-8"))
+
+
+def test_prefect_yaml_has_five_deployments():
+    data = _prefect_yaml()
+    entrypoints = {deployment["entrypoint"] for deployment in data["deployments"]}
+
+    assert entrypoints == {
+        "src.orchestration.prefect_deployments:athletes",
+        "src.orchestration.prefect_deployments:sprint_trials",
+        "src.orchestration.prefect_deployments:adr",
+        "src.orchestration.prefect_deployments:rfea_ranking",
+        "src.orchestration.prefect_deployments:export_sync",
+    }
+
+
+def test_prefect_yaml_uses_local_deployment_name_segment():
+    data = _prefect_yaml()
+    for deployment in data["deployments"]:
+        assert deployment["name"] == "local"
+
+
+def test_prefect_yaml_version_is_string():
+    data = _prefect_yaml()
+
+    assert isinstance(data["prefect-version"], str)
+
+
+def test_prefect_yaml_uses_concrete_local_values_for_no_prompt_deploy():
+    data = _prefect_yaml()
+    for deployment in data["deployments"]:
+        assert "{{" not in deployment["name"]
+        assert deployment["work_pool"]["name"] == "athletics-local"
+
+        for value in deployment.get("parameters", {}).values():
+            if isinstance(value, str):
+                assert "{{" not in value
+
+
+def test_prefect_yaml_runs_dependencies_by_default():
+    data = _prefect_yaml()
+    for deployment in data["deployments"]:
+        assert deployment["parameters"]["dependencies"] is True
+
+
+def test_prefect_yaml_schedules_are_paused():
+    data = _prefect_yaml()
+    for deployment in data["deployments"]:
+        assert deployment["schedules"][0]["active"] is False
+
+
+def test_rfea_schedule_is_weekly():
+    data = _prefect_yaml()
+    rfea = next(
+        deployment
+        for deployment in data["deployments"]
+        if deployment["entrypoint"].endswith(":rfea_ranking")
+    )
+    assert rfea["schedules"][0]["cron"] == "0 6 * * 1"

@@ -98,6 +98,30 @@ MANUAL_CHANGES: list[ManualChange] = [
         "op": "rename_column",
         "params": {"old": "fila", "new": "record_row"},
     },
+    {
+        "id": "silver_rfea_ranking_set_tblproperties_column_mapping_v01",
+        "table": "silver.rfea_ranking",
+        "op": "set_tblproperties",
+        "params": {
+            "properties": {
+                "delta.columnMapping.mode": "name",
+                "delta.minReaderVersion": "2",
+                "delta.minWriterVersion": "5",
+            }
+        },
+    },
+    {
+        "id": "silver_rfea_ranking_rename_athlete_id_to_rfea_athlete_id_v01",
+        "table": "silver.rfea_ranking",
+        "op": "rename_column",
+        "params": {"old": "athlete_id", "new": "rfea_athlete_id"},
+    },
+    {
+        "id": "silver_rfea_ranking_drop_duplicate_athlete_id_v01",
+        "table": "silver.rfea_ranking",
+        "op": "drop_column",
+        "params": {"column": "athlete_id"},
+    },
 ]
 
 
@@ -106,7 +130,10 @@ MANUAL_RENAME_ALIASES: dict[str, dict[str, str]] = {
         "evolucion1RM": "progression_1rm_text",
         "fecha": "record_date",
         "fila": "record_row",
-    }
+    },
+    "silver.rfea_ranking": {
+        "athlete_id": "rfea_athlete_id",
+    },
 }
 
 
@@ -380,7 +407,34 @@ def _apply_rename_column(table: str, params: Mapping[str, Any], dry_run: bool = 
         logger.info(f"Skip manual change (already applied) on {table}: {old} -> {new}")
         return "skipped"
 
+    if old in existing and new in existing:
+        logger.info(
+            f"Skip manual change (target already exists) on {table}: {old} -> {new}"
+        )
+        return "skipped"
+
     action = f"RENAME COLUMN {old} TO {new}"
+    if dry_run:
+        logger.info(f"[DRY-RUN] Manual change on {table}: {action}")
+        return "planned"
+
+    spark.sql(f"ALTER TABLE {table} {action}")
+    logger.info(f"Applied manual change on {table}: {action}")
+    return "applied"
+
+
+def _apply_drop_column(table: str, params: Mapping[str, Any], dry_run: bool = False) -> str:
+    column = str(params.get("column", "")).strip()
+    if not column:
+        logger.warning(f"Skip manual change (invalid drop params): {table}")
+        return "warning"
+
+    existing = set(spark.table(table).columns)
+    if column not in existing:
+        logger.info(f"Skip manual change (already applied) on {table}: DROP COLUMN {column}")
+        return "skipped"
+
+    action = f"DROP COLUMN {column}"
     if dry_run:
         logger.info(f"[DRY-RUN] Manual change on {table}: {action}")
         return "planned"
@@ -403,6 +457,8 @@ def _apply_manual_change(change: ManualChange, dry_run: bool = False) -> str:
         return _apply_set_tblproperties(table, params, dry_run=dry_run)
     if op == "rename_column":
         return _apply_rename_column(table, params, dry_run=dry_run)
+    if op == "drop_column":
+        return _apply_drop_column(table, params, dry_run=dry_run)
 
     logger.warning(f"Skip manual change (unsupported op): {change['id']} op={op}")
     return "warning"

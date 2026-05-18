@@ -96,6 +96,7 @@ class RfeaRankingFlow(BaseFlow):
         self.task_bronze = self.make_task(self._ingest, task_name="rfea_ranking_bronze")
         self.task_silver = self.make_task(self._silver, task_name="rfea_ranking_silver")
         self.task_gold = self.make_task(self._gold, task_name="rfea_ranking_gold")
+        self.task_export = self.make_task(self._export_gold, task_name="rfea_ranking_export")
 
     def _ingest(
         self,
@@ -315,6 +316,20 @@ class RfeaRankingFlow(BaseFlow):
         DeltaSink().run(df, table="gold.rfea_ranking", mode="overwrite")
         return df
 
+    def _export_gold(
+        self,
+        df: Any,
+        export_filename: str,
+        export_profile: Optional[str] = None,
+    ) -> str:
+        dest = self.resolve_export_destination(export_filename, profile=export_profile)
+        JSONSink().run(df, dest, partitions=None, format="json")
+        logger.info(
+            f"[rfea_ranking] exported Gold to JSON: {dest} "
+            f"(profile={export_profile or config.export_profile})"
+        )
+        return dest
+
     def run(
         self,
         layers: Optional[List[str]] = None,
@@ -332,6 +347,9 @@ class RfeaRankingFlow(BaseFlow):
         reuse_filters: Optional[bool] = None,
         date: Optional[str] = None,
         export: bool = False,
+        export_profile: Optional[str] = None,
+        emit_metrics: bool = True,
+        dependencies: bool = True,
     ) -> Dict[str, Any]:
         _layers = set(layers or ALL_LAYERS)
         _seasons = seasons or []
@@ -355,16 +373,22 @@ class RfeaRankingFlow(BaseFlow):
         if "silver" in _layers:
             silver_df = self.task_silver(date)
         if "gold" in _layers:
-            source = (
-                silver_df
-                if silver_df is not None
-                else config.get_spark().table("silver.rfea_ranking")
-            )
+            source = config.get_spark().table("silver.rfea_ranking")
             gold_df = self.task_gold(source)
         if export and gold_df is not None and not gold_df.isEmpty():
-            dest = self.resolve_export_destination("rfea_ranking.json")
-            JSONSink().run(gold_df, dest, partitions=None, format="json")
+            self.task_export(gold_df, "rfea_ranking.json", export_profile)
 
+        self.publish_run_summary(
+            title="rfea_ranking run summary",
+            details={
+                "layers": sorted(_layers),
+                "export": export,
+                "export_profile": export_profile or config.export_profile,
+            },
+            emit_metrics=emit_metrics,
+        )
+        if dependencies:
+            self._cascade(layers)
         return {"bronze": bronze_path, "silver": silver_df, "gold": gold_df}
 
     def add_subparser(self, sub: Any) -> None:
@@ -443,6 +467,7 @@ class RfeaRankingFlow(BaseFlow):
         )
         p.add_argument("--date", default=None)
         p.add_argument("--export", action="store_true", default=False)
+        p.add_argument("--no-dependencies", dest="dependencies", action="store_false", default=True)
         p.set_defaults(func=self._run_from_args)
 
     def _run_from_args(self, args: argparse.Namespace) -> int:
@@ -463,5 +488,6 @@ class RfeaRankingFlow(BaseFlow):
             reuse_filters=args.reuse_filters,
             date=args.date,
             export=args.export,
+            dependencies=args.dependencies,
         )
         return 0

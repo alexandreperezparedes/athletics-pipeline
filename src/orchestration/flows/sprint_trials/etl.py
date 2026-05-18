@@ -145,6 +145,7 @@ class SprintTrialsFlow(BaseFlow):
         self.task_bronze = self.make_task(self._ingest, task_name="sprint_trials_bronze")
         self.task_silver = self.make_task(self._silver, task_name="sprint_trials_silver")
         self.task_gold = self.make_task(self._gold, task_name="sprint_trials_gold")
+        self.task_export = self.make_task(self._export_gold, task_name="sprint_trials_export")
 
     def _ingest(
         self,
@@ -209,11 +210,28 @@ class SprintTrialsFlow(BaseFlow):
         logger.info(f"[sprint_trials] Gold: {row_count} rows")
         return df
 
+    def _export_gold(
+        self,
+        df: Any,
+        export_filename: str,
+        export_profile: Optional[str] = None,
+    ) -> str:
+        dest = self.resolve_export_destination(export_filename, profile=export_profile)
+        JSONSink().run(df, dest, partitions=None, format="json")
+        logger.info(
+            f"[sprint_trials] exported Gold to JSON: {dest} "
+            f"(profile={export_profile or config.export_profile})"
+        )
+        return dest
+
     def run(
         self,
         layers: Optional[List[str]] = None,
         date: Optional[str] = None,
         export: bool = False,
+        export_profile: Optional[str] = None,
+        emit_metrics: bool = True,
+        dependencies: bool = True,
     ) -> Dict[str, Any]:
         _layers = set(layers or ALL_LAYERS)
         bronze_paths = silver_df = gold_df = None
@@ -225,15 +243,24 @@ class SprintTrialsFlow(BaseFlow):
             silver_df = self.task_silver(date)
 
         if "gold" in _layers:
-            source = silver_df if silver_df is not None else config.get_spark().table("silver.sprint_trials")
+            source = config.get_spark().table("silver.sprint_trials")
             gold_df = self.task_gold(source)
 
         if export and gold_df is not None and not getattr(gold_df, "isEmpty", lambda: gold_df.rdd.isEmpty())():
-            dest = self.resolve_export_destination(EXPORT_FILENAMES["sprint_trials"])
-            JSONSink().run(gold_df, dest, partitions=None, format="json")
-            logger.info(f"[sprint_trials] exported Gold to JSON: {dest} (profile={config.export_profile})")
+            self.task_export(gold_df, EXPORT_FILENAMES["sprint_trials"], export_profile)
 
         logger.info(f"[sprint_trials] layers {sorted(_layers)} complete")
+        self.publish_run_summary(
+            title="sprint_trials run summary",
+            details={
+                "layers": sorted(_layers),
+                "export": export,
+                "export_profile": export_profile or config.export_profile,
+            },
+            emit_metrics=emit_metrics,
+        )
+        if dependencies:
+            self._cascade(layers)
         return {"bronze": bronze_paths, "silver": silver_df, "gold": gold_df}
 
     def add_subparser(self, sub: Any) -> None:
@@ -245,10 +272,11 @@ class SprintTrialsFlow(BaseFlow):
         )
         p.add_argument("--date", default=None, help="Bronze partition date YYYYMMDD")
         p.add_argument("--export", action="store_true", default=False)
+        p.add_argument("--no-dependencies", dest="dependencies", action="store_false", default=True)
         p.set_defaults(func=self._run_from_args)
 
     def _run_from_args(self, args: argparse.Namespace) -> int:
-        self.run(layers=args.layers, date=args.date, export=args.export)
+        self.run(layers=args.layers, date=args.date, export=args.export, dependencies=args.dependencies)
         return 0
 
 
@@ -261,6 +289,12 @@ if __name__ == "__main__":
     )
     parser.add_argument("--date", default=None, help="Bronze partition date YYYYMMDD (silver/gold only)")
     parser.add_argument("--export", action="store_true", default=False)
+    parser.add_argument("--no-dependencies", dest="dependencies", action="store_false", default=True)
     args = parser.parse_args()
 
-    SprintTrialsFlow()(layers=args.layers, date=args.date, export=args.export)
+    SprintTrialsFlow().run(
+        layers=args.layers,
+        date=args.date,
+        export=args.export,
+        dependencies=args.dependencies,
+    )
