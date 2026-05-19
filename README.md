@@ -138,7 +138,7 @@ ADR_PASSWORD=...
 
 Normal Prefect deployments default exports to `real` so static sample exports are not overwritten. Use `export-sync/local` only when you explicitly want to publish generated exports to the website data directory.
 
-The mental model is similar to Databricks Asset Bundles: `prefect.yaml` is the deployment manifest, the local process work pool is the execution target, each deployment carries parameters and a paused schedule, and the flow code remains the reusable job implementation.
+Prefect deployments are defined in `prefect.yaml`: each deployment points to reusable flow code, sets parameters, targets a local process work pool, and can carry a paused schedule for manual activation.
 
 ### Athletes
 ```powershell
