@@ -1,6 +1,19 @@
 # Athletics Data Pipeline
 
-A PySpark ETL framework following the Medallion architecture (Bronze → Silver → Gold) with Delta Lake as the default storage format. The repository hosts pipelines for **athletes** (canonical roster + alias lookup), **sprint trials** (raw CSV drops), **ADR** (Firebase Firestore), **RFEA ranking** (ranking scrape/cache flow), and **export sync** (publishes profiled JSON exports to the bundled website assets).
+This project builds a data platform for athletics performance analysis, centralizing data from club rosters, sprint trials, ADR training data, and public RFEA rankings into a Medallion architecture.
+
+The goal is to produce reliable, analysis-ready athlete datasets that can support coach-facing dashboards, performance tracking, and cross-source athlete matching.
+
+## Main Design Decisions
+
+- Use Bronze/Silver/Gold layers to separate raw ingestion, cleaned data, and analysis-ready outputs.
+- Store analytical tables in Delta Lake to support schema evolution and reliable local table management.
+- Model each data source as a flow with reusable source/sink connectors and composable ETL steps.
+- Use normalized athlete aliases as the join key for cross-source identity resolution.
+- Keep orchestration lightweight with Prefect deployments, mirroring production-style scheduled jobs while remaining easy to run in a local or self-hosted environment.
+- Export curated Gold datasets as JSON so the dashboard can consume stable, profiled outputs.
+
+The repository hosts pipelines for **athletes** (canonical roster + alias lookup), **sprint trials** (raw CSV drops), **ADR** (Firebase Firestore), **RFEA ranking** (ranking scrape/cache flow), and **export sync** (publishes profiled JSON exports to the bundled website assets).
 
 ## Medallion Layers
 
@@ -50,6 +63,8 @@ athletics-pipeline/
 | `export-sync` | Configured export profile path | N/A | Copies selected profiled exports into `website/data/` |
 
 `AthletesFlow.dependants` declares that a successful silver-layer rebuild triggers gold-only re-runs of `SprintTrialsFlow` and `AdrFlow`, so their `LookupStep`s pick up new aliases automatically.
+
+The ADR connector uses the public Firebase client configuration exposed by the vendor application and authenticates only with user-provided credentials. No private credentials, tokens, or protected data are committed to this repository.
 
 ## Requirements
 
