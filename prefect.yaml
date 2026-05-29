@@ -85,6 +85,46 @@ deployments:
         timezone: Europe/Madrid
         active: false
 
+  - name: local-incremental
+    entrypoint: src.orchestration.prefect_deployments:chronojump
+    work_pool:
+      name: athletics-local
+      work_queue_name: default
+    parameters:
+      layers: null
+      mode: incremental
+      source_path: null
+      source_strategy: null
+      date: null
+      export: false
+      export_profile: real
+      emit_metrics: true
+      dependencies: true
+    schedules:
+      - cron: "0 20 * * *"
+        timezone: Europe/Madrid
+        active: false
+
+  - name: local-full
+    entrypoint: src.orchestration.prefect_deployments:chronojump
+    work_pool:
+      name: athletics-local
+      work_queue_name: default
+    parameters:
+      layers: null
+      mode: full
+      source_path: null
+      source_strategy: null
+      date: null
+      export: false
+      export_profile: real
+      emit_metrics: true
+      dependencies: true
+    schedules:
+      - cron: "0 19 * * 0"
+        timezone: Europe/Madrid
+        active: false
+
   - name: local
     entrypoint: src.orchestration.prefect_deployments:export_sync
     work_pool:

@@ -11,6 +11,7 @@ from .flows import (
     ExportSyncFlow,
     RfeaRankingFlow,
     SprintTrialsFlow,
+    ChronojumpFlow,
 )
 
 
@@ -116,6 +117,30 @@ def rfea_ranking(
     )
 
 
+def chronojump(
+    layers: Optional[List[str]] = None,
+    mode: str = "full",
+    source_path: Optional[str] = None,
+    source_strategy: Optional[str] = None,
+    date: Optional[str] = None,
+    export: bool = False,
+    export_profile: Optional[str] = None,
+    emit_metrics: bool = True,
+    dependencies: bool = True,
+) -> Dict[str, Any]:
+    return ChronojumpFlow().run(
+        layers=layers,
+        mode=mode,
+        source_path=source_path,
+        source_strategy=source_strategy,
+        date=date,
+        export=export,
+        export_profile=export_profile or deployment_export_profile(),
+        emit_metrics=emit_metrics,
+        dependencies=dependencies,
+    )
+
+
 def export_sync(
     profile: Optional[str] = None,
     emit_metrics: bool = True,
@@ -132,4 +157,5 @@ athletes = _wrap_as_flow(athletes, name="athletes")
 sprint_trials = _wrap_as_flow(sprint_trials, name="sprint-trials")
 adr = _wrap_as_flow(adr, name="adr")
 rfea_ranking = _wrap_as_flow(rfea_ranking, name="rfea-ranking")
+chronojump = _wrap_as_flow(chronojump, name="chronojump")
 export_sync = _wrap_as_flow(export_sync, name="export-sync")

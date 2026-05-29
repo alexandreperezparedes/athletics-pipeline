@@ -7,6 +7,7 @@ Flow catalog
     sprint_trials     src/orchestration/flows/sprint_trials/etl.py
     adr               src/orchestration/flows/adr/etl.py
     rfea_ranking      src/orchestration/flows/rfea_ranking/etl.py
+    chronojump        src/orchestration/flows/chronojump/etl.py
     export_sync       src/orchestration/flows/export_sync/etl.py
 
 Usage
@@ -30,9 +31,17 @@ from .adr.etl import AdrFlow
 from .sprint_trials.etl import SprintTrialsFlow
 from .export_sync.etl import ExportSyncFlow
 from .rfea_ranking.etl import RfeaRankingFlow
+from .chronojump.etl import ChronojumpFlow
 
 
-_REGISTRY: List[BaseFlow] = [AthletesFlow(), SprintTrialsFlow(), AdrFlow(), RfeaRankingFlow(), ExportSyncFlow()]
+_REGISTRY: List[BaseFlow] = [
+    AthletesFlow(),
+    SprintTrialsFlow(),
+    AdrFlow(),
+    RfeaRankingFlow(),
+    ChronojumpFlow(),
+    ExportSyncFlow(),
+]
 
 
 def main(argv: Optional[list] = None) -> int:

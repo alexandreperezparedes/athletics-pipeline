@@ -7,7 +7,7 @@ def _prefect_yaml():
     return yaml.safe_load(Path("prefect.yaml").read_text(encoding="utf-8"))
 
 
-def test_prefect_yaml_has_five_deployments():
+def test_prefect_yaml_has_expected_flow_deployments():
     data = _prefect_yaml()
     entrypoints = {deployment["entrypoint"] for deployment in data["deployments"]}
 
@@ -16,6 +16,7 @@ def test_prefect_yaml_has_five_deployments():
         "src.orchestration.prefect_deployments:sprint_trials",
         "src.orchestration.prefect_deployments:adr",
         "src.orchestration.prefect_deployments:rfea_ranking",
+        "src.orchestration.prefect_deployments:chronojump",
         "src.orchestration.prefect_deployments:export_sync",
     }
 
@@ -23,7 +24,7 @@ def test_prefect_yaml_has_five_deployments():
 def test_prefect_yaml_uses_local_deployment_name_segment():
     data = _prefect_yaml()
     for deployment in data["deployments"]:
-        assert deployment["name"] == "local"
+        assert deployment["name"].startswith("local")
 
 
 def test_prefect_yaml_version_is_string():

@@ -27,3 +27,10 @@ rfea_ranking:
   # Reuse cached ranking filter scopes for the current season.
   # Past seasons reuse cached filters automatically; current season refreshes by default.
   reuse_filters: false
+
+chronojump:
+  # SQLite file created by Chronojump or supplied as a prepared copy.
+  source_path: "data/raw/chronojump/chronojump.db"
+  # live_snapshot snapshots an operational DB; snapshot_file reads a supplied copy.
+  source_strategy: "snapshot_file"
+  default_mode: "full"

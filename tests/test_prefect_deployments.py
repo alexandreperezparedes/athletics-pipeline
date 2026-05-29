@@ -12,6 +12,7 @@ def test_deployment_entrypoints_load_as_prefect_flows():
         "src.orchestration.prefect_deployments:sprint_trials": "sprint-trials",
         "src.orchestration.prefect_deployments:adr": "adr",
         "src.orchestration.prefect_deployments:rfea_ranking": "rfea-ranking",
+        "src.orchestration.prefect_deployments:chronojump": "chronojump",
         "src.orchestration.prefect_deployments:export_sync": "export-sync",
     }
 
@@ -130,6 +131,23 @@ def test_rfea_entrypoint_passes_resume_parameters(monkeypatch):
     assert calls[0]["resume"] is True
     assert calls[0]["reuse_filters"] is True
     assert calls[0]["dependencies"] is True
+
+
+def test_chronojump_entrypoint_passes_source_and_mode(monkeypatch):
+    calls = []
+    monkeypatch.setattr(deployments, "ChronojumpFlow", lambda: _FakeFlow(calls))
+
+    _call_entrypoint(
+        deployments.chronojump,
+        layers=["bronze"],
+        mode="incremental",
+        source_path="chronojump.db",
+        source_strategy="snapshot_file",
+    )
+
+    assert calls[0]["mode"] == "incremental"
+    assert calls[0]["source_path"] == "chronojump.db"
+    assert calls[0]["source_strategy"] == "snapshot_file"
 
 
 def test_export_sync_entrypoint_defaults_real_profile(monkeypatch):

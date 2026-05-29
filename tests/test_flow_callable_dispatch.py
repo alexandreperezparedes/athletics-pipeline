@@ -5,6 +5,7 @@ from src.orchestration.flows.athletes.etl import AthletesFlow
 from src.orchestration.flows.export_sync.etl import ExportSyncFlow
 from src.orchestration.flows.rfea_ranking.etl import RfeaRankingFlow
 from src.orchestration.flows.sprint_trials.etl import SprintTrialsFlow
+from src.orchestration.flows.chronojump.etl import ChronojumpFlow
 
 
 def _assert_handler_uses_run(monkeypatch, flow, args):
@@ -108,4 +109,20 @@ def test_export_sync_handler_uses_run(monkeypatch):
         monkeypatch,
         ExportSyncFlow(),
         argparse.Namespace(profile="real", dependencies=True),
+    )
+
+
+def test_chronojump_handler_uses_run(monkeypatch):
+    _assert_handler_uses_run(
+        monkeypatch,
+        ChronojumpFlow(),
+        argparse.Namespace(
+            layers=["bronze"],
+            mode="incremental",
+            source_path="chronojump.db",
+            source_strategy="snapshot_file",
+            date=None,
+            export=False,
+            dependencies=True,
+        ),
     )
