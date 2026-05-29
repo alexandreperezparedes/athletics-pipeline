@@ -148,6 +148,84 @@ SILVER_TABLES: dict[str, str] = {
         error_count     INT,
         _updated_at     STRING NOT NULL
     """,
+    "silver.chronojump_sessions": """
+        source_session_id INT,
+        session_name      STRING,
+        place             STRING,
+        session_date      DATE,
+        comments          STRING,
+        _updated_at       STRING NOT NULL
+    """,
+    "silver.chronojump_persons": """
+        source_person_id INT,
+        _athlete_name    STRING,
+        sex              STRING,
+        birth_date       DATE,
+        description      STRING,
+        _updated_at      STRING NOT NULL
+    """,
+    "silver.chronojump_person_sessions": """
+        source_person_session_id INT,
+        source_person_id         INT,
+        source_session_id        INT,
+        height_cm                DOUBLE,
+        weight_kg                DOUBLE,
+        comments                 STRING,
+        _updated_at              STRING NOT NULL
+    """,
+    "silver.chronojump_jump_types": """
+        jump_type         STRING,
+        start_in          INT,
+        weight            INT,
+        description       STRING,
+        _updated_at       STRING NOT NULL
+    """,
+    "silver.chronojump_reactive_jump_types": """
+        jump_type         STRING,
+        start_in          INT,
+        weight            INT,
+        jumps_limited     INT,
+        fixed_value       DOUBLE,
+        description       STRING,
+        _updated_at       STRING NOT NULL
+    """,
+    "silver.chronojump_jumps": """
+        source_jump_id    INT,
+        source_person_id  INT,
+        source_session_id INT,
+        jump_type         STRING,
+        flight_time       DOUBLE,
+        contact_time      DOUBLE,
+        fall              DOUBLE,
+        weight            DOUBLE,
+        description       STRING,
+        angle             DOUBLE,
+        simulated         INT,
+        test_datetime     TIMESTAMP,
+        _updated_at       STRING NOT NULL
+    """,
+    "silver.chronojump_reactive_jumps": """
+        source_jump_id    INT,
+        source_person_id  INT,
+        source_session_id INT,
+        jump_type         STRING,
+        max_flight_time   DOUBLE,
+        max_contact_time  DOUBLE,
+        fall              DOUBLE,
+        weight            DOUBLE,
+        description       STRING,
+        avg_flight_time   DOUBLE,
+        avg_contact_time  DOUBLE,
+        flight_times      STRING,
+        contact_times     STRING,
+        jumps             INT,
+        total_time        DOUBLE,
+        limited           STRING,
+        angle_string      STRING,
+        simulated         INT,
+        test_datetime     TIMESTAMP,
+        _updated_at       STRING NOT NULL
+    """,
 }
 
 
@@ -268,6 +346,33 @@ GOLD_TABLES: dict[str, str] = {
         position          INT,
         city              STRING,
         event_date        DATE
+    """,
+    "gold.chronojump_jump_results": """
+        source_event_id    INT,
+        event_kind         STRING,
+        source_person_id   INT,
+        _athlete_name      STRING,
+        source_session_id  INT,
+        session_name       STRING,
+        session_date       DATE,
+        jump_type          STRING,
+        type_description   STRING,
+        flight_time        DOUBLE,
+        contact_time       DOUBLE,
+        max_flight_time    DOUBLE,
+        max_contact_time   DOUBLE,
+        avg_flight_time    DOUBLE,
+        avg_contact_time   DOUBLE,
+        fall               DOUBLE,
+        weight             DOUBLE,
+        jumps              INT,
+        total_time         DOUBLE,
+        angle              DOUBLE,
+        angle_string       STRING,
+        simulated          INT,
+        test_datetime      TIMESTAMP,
+        source_description STRING,
+        athlete_id         INT
     """,
 }
 

@@ -122,6 +122,126 @@ MANUAL_CHANGES: list[ManualChange] = [
         "op": "drop_column",
         "params": {"column": "athlete_id"},
     },
+    {
+        "id": "silver_chronojump_jumps_set_tblproperties_column_mapping_v01",
+        "table": "silver.chronojump_jumps",
+        "op": "set_tblproperties",
+        "params": {
+            "properties": {
+                "delta.columnMapping.mode": "name",
+                "delta.minReaderVersion": "2",
+                "delta.minWriterVersion": "5",
+            }
+        },
+    },
+    {
+        "id": "silver_chronojump_jumps_rename_tv_to_flight_time_v01",
+        "table": "silver.chronojump_jumps",
+        "op": "rename_column",
+        "params": {"old": "tv", "new": "flight_time"},
+    },
+    {
+        "id": "silver_chronojump_jumps_rename_tc_to_contact_time_v01",
+        "table": "silver.chronojump_jumps",
+        "op": "rename_column",
+        "params": {"old": "tc", "new": "contact_time"},
+    },
+    {
+        "id": "silver_chronojump_reactive_jumps_set_tblproperties_column_mapping_v01",
+        "table": "silver.chronojump_reactive_jumps",
+        "op": "set_tblproperties",
+        "params": {
+            "properties": {
+                "delta.columnMapping.mode": "name",
+                "delta.minReaderVersion": "2",
+                "delta.minWriterVersion": "5",
+            }
+        },
+    },
+    {
+        "id": "silver_chronojump_reactive_jumps_rename_tv_max_to_max_flight_time_v01",
+        "table": "silver.chronojump_reactive_jumps",
+        "op": "rename_column",
+        "params": {"old": "tv_max", "new": "max_flight_time"},
+    },
+    {
+        "id": "silver_chronojump_reactive_jumps_rename_tc_max_to_max_contact_time_v01",
+        "table": "silver.chronojump_reactive_jumps",
+        "op": "rename_column",
+        "params": {"old": "tc_max", "new": "max_contact_time"},
+    },
+    {
+        "id": "silver_chronojump_reactive_jumps_rename_tv_avg_to_avg_flight_time_v01",
+        "table": "silver.chronojump_reactive_jumps",
+        "op": "rename_column",
+        "params": {"old": "tv_avg", "new": "avg_flight_time"},
+    },
+    {
+        "id": "silver_chronojump_reactive_jumps_rename_tc_avg_to_avg_contact_time_v01",
+        "table": "silver.chronojump_reactive_jumps",
+        "op": "rename_column",
+        "params": {"old": "tc_avg", "new": "avg_contact_time"},
+    },
+    {
+        "id": "silver_chronojump_reactive_jumps_rename_tv_string_to_flight_times_v01",
+        "table": "silver.chronojump_reactive_jumps",
+        "op": "rename_column",
+        "params": {"old": "tv_string", "new": "flight_times"},
+    },
+    {
+        "id": "silver_chronojump_reactive_jumps_rename_tc_string_to_contact_times_v01",
+        "table": "silver.chronojump_reactive_jumps",
+        "op": "rename_column",
+        "params": {"old": "tc_string", "new": "contact_times"},
+    },
+    {
+        "id": "gold_chronojump_jump_results_set_tblproperties_column_mapping_v01",
+        "table": "gold.chronojump_jump_results",
+        "op": "set_tblproperties",
+        "params": {
+            "properties": {
+                "delta.columnMapping.mode": "name",
+                "delta.minReaderVersion": "2",
+                "delta.minWriterVersion": "5",
+            }
+        },
+    },
+    {
+        "id": "gold_chronojump_jump_results_rename_tv_to_flight_time_v01",
+        "table": "gold.chronojump_jump_results",
+        "op": "rename_column",
+        "params": {"old": "tv", "new": "flight_time"},
+    },
+    {
+        "id": "gold_chronojump_jump_results_rename_tc_to_contact_time_v01",
+        "table": "gold.chronojump_jump_results",
+        "op": "rename_column",
+        "params": {"old": "tc", "new": "contact_time"},
+    },
+    {
+        "id": "gold_chronojump_jump_results_rename_tv_max_to_max_flight_time_v01",
+        "table": "gold.chronojump_jump_results",
+        "op": "rename_column",
+        "params": {"old": "tv_max", "new": "max_flight_time"},
+    },
+    {
+        "id": "gold_chronojump_jump_results_rename_tc_max_to_max_contact_time_v01",
+        "table": "gold.chronojump_jump_results",
+        "op": "rename_column",
+        "params": {"old": "tc_max", "new": "max_contact_time"},
+    },
+    {
+        "id": "gold_chronojump_jump_results_rename_tv_avg_to_avg_flight_time_v01",
+        "table": "gold.chronojump_jump_results",
+        "op": "rename_column",
+        "params": {"old": "tv_avg", "new": "avg_flight_time"},
+    },
+    {
+        "id": "gold_chronojump_jump_results_rename_tc_avg_to_avg_contact_time_v01",
+        "table": "gold.chronojump_jump_results",
+        "op": "rename_column",
+        "params": {"old": "tc_avg", "new": "avg_contact_time"},
+    },
 ]
 
 
@@ -133,6 +253,26 @@ MANUAL_RENAME_ALIASES: dict[str, dict[str, str]] = {
     },
     "silver.rfea_ranking": {
         "athlete_id": "rfea_athlete_id",
+    },
+    "silver.chronojump_jumps": {
+        "tv": "flight_time",
+        "tc": "contact_time",
+    },
+    "silver.chronojump_reactive_jumps": {
+        "tv_max": "max_flight_time",
+        "tc_max": "max_contact_time",
+        "tv_avg": "avg_flight_time",
+        "tc_avg": "avg_contact_time",
+        "tv_string": "flight_times",
+        "tc_string": "contact_times",
+    },
+    "gold.chronojump_jump_results": {
+        "tv": "flight_time",
+        "tc": "contact_time",
+        "tv_max": "max_flight_time",
+        "tc_max": "max_contact_time",
+        "tv_avg": "avg_flight_time",
+        "tc_avg": "avg_contact_time",
     },
 }
 
