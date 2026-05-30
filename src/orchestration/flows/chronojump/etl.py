@@ -57,6 +57,116 @@ def _safe_timestamp(column: str) -> sf.Column:
     return sf.when(parsed >= sf.lit("1900-01-01 00:00:00").cast("timestamp"), parsed)
 
 
+def _positive(column: sf.Column) -> sf.Column:
+    return column.isNotNull() & (column > 0)
+
+
+def _safe_divide(numerator: sf.Column, denominator: sf.Column) -> sf.Column:
+    return sf.when(_positive(denominator), numerator / denominator)
+
+
+def _jump_height_m(flight_time: sf.Column) -> sf.Column:
+    return sf.when(_positive(flight_time), sf.lit(4.905) * (flight_time / sf.lit(2.0)) ** 2)
+
+
+def _add_chronojump_measures(df: DataFrame) -> DataFrame:
+    flight = sf.coalesce(sf.col("flight_time"), sf.col("avg_flight_time"))
+    contact = sf.coalesce(sf.col("contact_time"), sf.col("avg_contact_time"))
+    fall_m = sf.coalesce(sf.col("fall"), sf.lit(0.0)) / sf.lit(100.0)
+    height_m = _jump_height_m(flight)
+    height_cm = height_m * sf.lit(100.0)
+    extra_weight = sf.when(
+        sf.col("body_weight_kg").isNotNull() & sf.col("weight").isNotNull(),
+        sf.col("body_weight_kg") * sf.col("weight") / sf.lit(100.0),
+    )
+    total_mass = sf.col("body_weight_kg") + sf.coalesce(extra_weight, sf.lit(0.0))
+    dj_power = _safe_divide(
+        total_mass * sf.lit(9.81) * (fall_m + sf.lit(1.22625) * sf.col("flight_time") ** 2),
+        sf.col("contact_time"),
+    )
+    lewis_power = (
+        sf.sqrt(sf.lit(4.9))
+        * sf.lit(9.8)
+        * total_mass
+        * sf.sqrt(_jump_height_m(sf.col("flight_time")))
+    )
+    stiffness_denominator = (
+        contact**2
+        * (((flight + contact) / sf.lit(3.141592653589793)) - (contact / sf.lit(4.0)))
+    )
+    reactive_bosco_denominator = (
+        sf.lit(4.0) * sf.col("jumps") * (sf.col("total_time") - sf.col("avg_flight_time") * sf.col("jumps"))
+    )
+
+    return (
+        df.withColumn("body_weight_kg", sf.col("body_weight_kg").cast("double"))
+        .withColumn("extra_weight_kg", extra_weight.cast("double"))
+        .withColumn("jump_height_m", height_m)
+        .withColumn("jump_height_cm", height_cm)
+        .withColumn("initial_speed_ms", sf.sqrt(sf.lit(2.0) * sf.lit(9.81) * height_m))
+        .withColumn("q_index", _safe_divide(flight, contact))
+        .withColumn("dj_index", _safe_divide(sf.lit(100.0) * (flight - contact), contact))
+        .withColumn("reactive_strength_index", _safe_divide(height_m, contact))
+        .withColumn(
+            "dynamic_rebound_index",
+            _safe_divide(fall_m + height_m, sf.lit(9.81) * contact**2),
+        )
+        .withColumn(
+            "stiffness",
+            sf.when(
+                _positive(total_mass) & _positive(flight) & _positive(contact) & _positive(stiffness_denominator),
+                total_mass * sf.lit(3.141592653589793) * (flight + contact) / stiffness_denominator,
+            ),
+        )
+        .withColumn(
+            "jump_power_w",
+            sf.when(
+                (sf.col("event_kind") == "jump")
+                & _positive(sf.col("flight_time"))
+                & _positive(total_mass)
+                & _positive(sf.col("contact_time")),
+                dj_power,
+            ).when(
+                (sf.col("event_kind") == "jump")
+                & _positive(sf.col("flight_time"))
+                & _positive(total_mass),
+                lewis_power,
+            ),
+        )
+        .withColumn(
+            "jump_power_formula",
+            sf.when(
+                (sf.col("event_kind") == "jump")
+                & _positive(sf.col("flight_time"))
+                & _positive(total_mass)
+                & _positive(sf.col("contact_time")),
+                sf.lit("Chronojump DJ"),
+            ).when(
+                (sf.col("event_kind") == "jump")
+                & _positive(sf.col("flight_time"))
+                & _positive(total_mass),
+                sf.lit("Lewis 1974"),
+            ),
+        )
+        .withColumn(
+            "reactive_bosco_power_w",
+            sf.when(
+                (sf.col("event_kind") == "reactive_jump")
+                & _positive(sf.col("avg_flight_time"))
+                & _positive(sf.col("jumps"))
+                & _positive(sf.col("total_time"))
+                & _positive(reactive_bosco_denominator),
+                sf.lit(9.81)
+                * sf.lit(9.81)
+                * sf.col("avg_flight_time")
+                * sf.col("jumps")
+                * sf.col("total_time")
+                / reactive_bosco_denominator,
+            ),
+        )
+    )
+
+
 class ChronojumpFlow(BaseFlow):
     name = "chronojump"
     help = "Chronojump SQLite medallion pipeline (Bronze -> Silver -> Gold)"
@@ -422,11 +532,18 @@ class ChronojumpFlow(BaseFlow):
         jumps = spark.table("silver.chronojump_jumps").alias("j")
         reactive = spark.table("silver.chronojump_reactive_jumps").alias("r")
         persons = spark.table("silver.chronojump_persons").alias("p")
+        person_sessions = spark.table("silver.chronojump_person_sessions").alias("ps")
         sessions = spark.table("silver.chronojump_sessions").alias("s")
         jump_types = spark.table("silver.chronojump_jump_types").alias("jt")
         reactive_types = spark.table("silver.chronojump_reactive_jump_types").alias("rt")
         simple = (
             jumps.join(persons, sf.col("j.source_person_id") == sf.col("p.source_person_id"), "left")
+            .join(
+                person_sessions,
+                (sf.col("j.source_person_id") == sf.col("ps.source_person_id"))
+                & (sf.col("j.source_session_id") == sf.col("ps.source_session_id")),
+                "left",
+            )
             .join(sessions, sf.col("j.source_session_id") == sf.col("s.source_session_id"), "left")
             .join(jump_types, sf.col("j.jump_type") == sf.col("jt.jump_type"), "left")
             .select(
@@ -447,6 +564,7 @@ class ChronojumpFlow(BaseFlow):
                 sf.lit(None).cast("double").alias("avg_contact_time"),
                 "j.fall",
                 "j.weight",
+                sf.col("ps.weight_kg").alias("body_weight_kg"),
                 sf.lit(None).cast("int").alias("jumps"),
                 sf.lit(None).cast("double").alias("total_time"),
                 "j.angle",
@@ -458,6 +576,12 @@ class ChronojumpFlow(BaseFlow):
         )
         reactive_joined = (
             reactive.join(persons, sf.col("r.source_person_id") == sf.col("p.source_person_id"), "left")
+            .join(
+                person_sessions,
+                (sf.col("r.source_person_id") == sf.col("ps.source_person_id"))
+                & (sf.col("r.source_session_id") == sf.col("ps.source_session_id")),
+                "left",
+            )
             .join(sessions, sf.col("r.source_session_id") == sf.col("s.source_session_id"), "left")
             .join(reactive_types, sf.col("r.jump_type") == sf.col("rt.jump_type"), "left")
             .select(
@@ -478,6 +602,7 @@ class ChronojumpFlow(BaseFlow):
                 "r.avg_contact_time",
                 "r.fall",
                 "r.weight",
+                sf.col("ps.weight_kg").alias("body_weight_kg"),
                 "r.jumps",
                 "r.total_time",
                 sf.lit(None).cast("double").alias("angle"),
@@ -488,7 +613,7 @@ class ChronojumpFlow(BaseFlow):
             )
         )
         joined = simple.unionByName(reactive_joined)
-        gold = self._attach_athletes(joined)
+        gold = self._attach_athletes(_add_chronojump_measures(joined))
         DeltaSink().run(gold, table="gold.chronojump_jump_results", mode="overwrite")
         return gold
 

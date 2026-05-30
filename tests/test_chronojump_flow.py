@@ -357,6 +357,8 @@ def test_gold_builds_jump_results_from_existing_silver_tables(monkeypatch):
                     "description": "reactive note",
                     "avg_flight_time": 0.55,
                     "avg_contact_time": 0.25,
+                    "flight_times": "0.50=0.60",
+                    "contact_times": "0.20=0.30",
                     "jumps": 5,
                     "total_time": 12.0,
                     "angle_string": "90",
@@ -377,6 +379,8 @@ def test_gold_builds_jump_results_from_existing_silver_tables(monkeypatch):
                     StructField("description", StringType(), True),
                     StructField("avg_flight_time", DoubleType(), True),
                     StructField("avg_contact_time", DoubleType(), True),
+                    StructField("flight_times", StringType(), True),
+                    StructField("contact_times", StringType(), True),
                     StructField("jumps", IntegerType(), True),
                     StructField("total_time", DoubleType(), True),
                     StructField("angle_string", StringType(), True),
@@ -387,6 +391,9 @@ def test_gold_builds_jump_results_from_existing_silver_tables(monkeypatch):
         ),
         "silver.chronojump_persons": spark.createDataFrame(
             [{"source_person_id": 7, "_athlete_name": "Alex Athlete"}]
+        ),
+        "silver.chronojump_person_sessions": spark.createDataFrame(
+            [{"source_person_id": 7, "source_session_id": 3, "weight_kg": 70.0}]
         ),
         "silver.chronojump_sessions": spark.createDataFrame(
             [{"source_session_id": 3, "session_name": "Session A", "session_date": None}],
@@ -422,6 +429,32 @@ def test_gold_builds_jump_results_from_existing_silver_tables(monkeypatch):
     assert rows[("reactive_jump", 2)]["type_description"] == "Reactive jump"
     assert rows[("jump", 1)]["athlete_id"] == 10
     assert rows[("reactive_jump", 2)]["athlete_id"] == 10
+    assert rows[("jump", 1)]["body_weight_kg"] == 70.0
+    assert rows[("jump", 1)]["extra_weight_kg"] == 0.0
+    assert rows[("jump", 1)]["jump_height_m"] == pytest.approx(0.3065625)
+    assert rows[("jump", 1)]["jump_height_cm"] == pytest.approx(30.65625)
+    assert rows[("jump", 1)]["initial_speed_ms"] == pytest.approx(2.4525, rel=1e-4)
+    assert rows[("jump", 1)]["q_index"] == pytest.approx(2.5)
+    assert rows[("jump", 1)]["dj_index"] == pytest.approx(150.0)
+    assert rows[("jump", 1)]["reactive_strength_index"] == pytest.approx(1.5328125)
+    assert rows[("jump", 1)]["dynamic_rebound_index"] == pytest.approx(0.78125)
+    assert rows[("jump", 1)]["jump_power_formula"] == "Chronojump DJ"
+    assert rows[("jump", 1)]["jump_power_w"] == pytest.approx(
+        70.0 * 9.81 * (1.22625 * 0.5**2) / 0.2
+    )
+    assert rows[("jump", 1)]["stiffness"] == pytest.approx(
+        70.0
+        * 3.141592653589793
+        * (0.5 + 0.2)
+        / (0.2**2 * (((0.5 + 0.2) / 3.141592653589793) - 0.2 / 4.0))
+    )
+    assert rows[("reactive_jump", 2)]["jump_height_m"] == pytest.approx(
+        4.905 * (0.55 / 2.0) ** 2
+    )
+    assert rows[("reactive_jump", 2)]["q_index"] == pytest.approx(2.2)
+    assert rows[("reactive_jump", 2)]["reactive_bosco_power_w"] == pytest.approx(
+        9.81 * 9.81 * 0.55 * 5 * 12.0 / (4.0 * 5 * (12.0 - 0.55 * 5))
+    )
     assert _FakeSink.writes[0][0] == "gold.chronojump_jump_results"
     assert _FakeSink.writes[0][1] == "overwrite"
 
