@@ -1,6 +1,7 @@
 import argparse
 import json
 import sqlite3
+from datetime import datetime
 
 import pytest
 import pyspark.sql.functions as sf
@@ -323,7 +324,35 @@ def test_gold_builds_jump_results_from_existing_silver_tables(monkeypatch):
                     "description": "simple note",
                     "angle": 90.0,
                     "simulated": 0,
-                    "test_datetime": None,
+                    "test_datetime": datetime(2024, 9, 1, 10, 0, 0),
+                },
+                {
+                    "source_jump_id": 3,
+                    "source_person_id": 7,
+                    "source_session_id": 3,
+                    "jump_type": "CMJ",
+                    "flight_time": 0.6,
+                    "contact_time": 0.2,
+                    "fall": 0.0,
+                    "weight": 0.0,
+                    "description": "simple note",
+                    "angle": 90.0,
+                    "simulated": 0,
+                    "test_datetime": datetime(2024, 9, 1, 10, 5, 0),
+                },
+                {
+                    "source_jump_id": 4,
+                    "source_person_id": 7,
+                    "source_session_id": 3,
+                    "jump_type": "CMJ",
+                    "flight_time": 0.4,
+                    "contact_time": 0.2,
+                    "fall": 0.0,
+                    "weight": 0.0,
+                    "description": "simple note",
+                    "angle": 90.0,
+                    "simulated": 0,
+                    "test_datetime": datetime(2024, 10, 1, 10, 0, 0),
                 }
             ],
             StructType(
@@ -363,7 +392,7 @@ def test_gold_builds_jump_results_from_existing_silver_tables(monkeypatch):
                     "total_time": 12.0,
                     "angle_string": "90",
                     "simulated": 0,
-                    "test_datetime": None,
+                    "test_datetime": datetime(2024, 9, 2, 10, 0, 0),
                 }
             ],
             StructType(
@@ -424,13 +453,18 @@ def test_gold_builds_jump_results_from_existing_silver_tables(monkeypatch):
         (row["event_kind"], row["source_event_id"]): row.asDict()
         for row in result.collect()
     }
-    assert set(rows) == {("jump", 1), ("reactive_jump", 2)}
+    assert set(rows) == {("jump", 1), ("reactive_jump", 2), ("jump", 3), ("jump", 4)}
     assert rows[("jump", 1)]["type_description"] == "Countermovement jump"
     assert rows[("reactive_jump", 2)]["type_description"] == "Reactive jump"
     assert rows[("jump", 1)]["athlete_id"] == 10
     assert rows[("reactive_jump", 2)]["athlete_id"] == 10
     assert rows[("jump", 1)]["body_weight_kg"] == 70.0
     assert rows[("jump", 1)]["extra_weight_kg"] == 0.0
+    assert str(rows[("jump", 1)]["test_date"]) == "2024-09-01"
+    assert rows[("jump", 1)]["test_year"] == 2024
+    assert rows[("jump", 1)]["season"] == "2024-2025"
+    assert rows[("jump", 1)]["session_attempt_number"] == 1
+    assert rows[("jump", 1)]["session_attempt_count"] == 2
     assert rows[("jump", 1)]["jump_height_m"] == pytest.approx(0.3065625)
     assert rows[("jump", 1)]["jump_height_cm"] == pytest.approx(30.65625)
     assert rows[("jump", 1)]["initial_speed_ms"] == pytest.approx(2.4525, rel=1e-4)
@@ -442,15 +476,40 @@ def test_gold_builds_jump_results_from_existing_silver_tables(monkeypatch):
     assert rows[("jump", 1)]["jump_power_w"] == pytest.approx(
         70.0 * 9.81 * (1.22625 * 0.5**2) / 0.2
     )
+    assert rows[("jump", 1)]["normalized_power_w_kg"] == pytest.approx(
+        rows[("jump", 1)]["jump_power_w"] / 70.0
+    )
     assert rows[("jump", 1)]["stiffness"] == pytest.approx(
         70.0
         * 3.141592653589793
         * (0.5 + 0.2)
         / (0.2**2 * (((0.5 + 0.2) / 3.141592653589793) - 0.2 / 4.0))
     )
+    assert rows[("jump", 1)]["session_max_jump_height_cm"] == pytest.approx(
+        rows[("jump", 3)]["jump_height_cm"]
+    )
+    assert rows[("jump", 1)]["session_min_jump_height_cm"] == pytest.approx(
+        rows[("jump", 1)]["jump_height_cm"]
+    )
+    assert rows[("jump", 1)]["session_avg_jump_height_cm"] == pytest.approx(
+        (rows[("jump", 1)]["jump_height_cm"] + rows[("jump", 3)]["jump_height_cm"]) / 2.0
+    )
+    assert rows[("jump", 3)]["session_attempt_number"] == 2
+    assert rows[("jump", 4)]["session_attempt_number"] == 1
+    assert rows[("jump", 4)]["season_to_date_max_jump_height_cm"] == pytest.approx(
+        rows[("jump", 3)]["jump_height_cm"]
+    )
+    assert rows[("jump", 4)]["season_to_date_min_jump_height_cm"] == pytest.approx(
+        rows[("jump", 4)]["jump_height_cm"]
+    )
     assert rows[("reactive_jump", 2)]["jump_height_m"] == pytest.approx(
         4.905 * (0.55 / 2.0) ** 2
     )
+    assert rows[("reactive_jump", 2)]["normalized_reactive_bosco_power_w_kg"] == pytest.approx(
+        rows[("reactive_jump", 2)]["reactive_bosco_power_w"] / 70.0
+    )
+    assert rows[("reactive_jump", 2)]["session_attempt_number"] == 1
+    assert rows[("reactive_jump", 2)]["session_attempt_count"] == 1
     assert rows[("reactive_jump", 2)]["q_index"] == pytest.approx(2.2)
     assert rows[("reactive_jump", 2)]["reactive_bosco_power_w"] == pytest.approx(
         9.81 * 9.81 * 0.55 * 5 * 12.0 / (4.0 * 5 * (12.0 - 0.55 * 5))

@@ -167,6 +167,91 @@ def _add_chronojump_measures(df: DataFrame) -> DataFrame:
     )
 
 
+def _add_chronojump_session_metrics(df: DataFrame) -> DataFrame:
+    test_date = sf.to_date("test_datetime")
+    test_year = sf.year(test_date)
+    season_start_year = sf.when(sf.month(test_date) >= 9, test_year).otherwise(test_year - 1)
+    session_window = Window.partitionBy("athlete_id", test_date, "event_kind", "jump_type")
+    attempt_window = session_window.orderBy(
+        sf.col("test_datetime").asc_nulls_last(), sf.col("source_event_id")
+    )
+    season_window = (
+        Window.partitionBy("athlete_id", "season", "event_kind", "jump_type")
+        .orderBy(sf.col("test_date").asc_nulls_last(), sf.col("test_datetime").asc_nulls_last(), sf.col("source_event_id"))
+        .rowsBetween(Window.unboundedPreceding, Window.currentRow)
+    )
+
+    enriched = (
+        df.withColumn("test_date", test_date)
+        .withColumn("test_year", test_year.cast("int"))
+        .withColumn(
+            "season",
+            sf.concat_ws("-", season_start_year.cast("string"), (season_start_year + 1).cast("string")),
+        )
+        .withColumn("normalized_power_w_kg", _safe_divide(sf.col("jump_power_w"), sf.col("body_weight_kg")))
+        .withColumn(
+            "normalized_reactive_bosco_power_w_kg",
+            _safe_divide(sf.col("reactive_bosco_power_w"), sf.col("body_weight_kg")),
+        )
+    )
+
+    return (
+        enriched.withColumn("session_attempt_number", sf.row_number().over(attempt_window))
+        .withColumn("session_attempt_count", sf.count(sf.lit(1)).over(session_window).cast("int"))
+        .withColumn("session_max_jump_height_cm", sf.max("jump_height_cm").over(session_window))
+        .withColumn("session_min_jump_height_cm", sf.min("jump_height_cm").over(session_window))
+        .withColumn("session_avg_jump_height_cm", sf.avg("jump_height_cm").over(session_window))
+        .withColumn(
+            "session_max_normalized_power_w_kg",
+            sf.max("normalized_power_w_kg").over(session_window),
+        )
+        .withColumn(
+            "session_min_normalized_power_w_kg",
+            sf.min("normalized_power_w_kg").over(session_window),
+        )
+        .withColumn(
+            "session_avg_normalized_power_w_kg",
+            sf.avg("normalized_power_w_kg").over(session_window),
+        )
+        .withColumn(
+            "session_max_reactive_strength_index",
+            sf.max("reactive_strength_index").over(session_window),
+        )
+        .withColumn(
+            "session_min_reactive_strength_index",
+            sf.min("reactive_strength_index").over(session_window),
+        )
+        .withColumn(
+            "session_avg_reactive_strength_index",
+            sf.avg("reactive_strength_index").over(session_window),
+        )
+        .withColumn(
+            "season_to_date_max_jump_height_cm",
+            sf.max("jump_height_cm").over(season_window),
+        )
+        .withColumn(
+            "season_to_date_min_jump_height_cm",
+            sf.min("jump_height_cm").over(season_window),
+        )
+        .withColumn(
+            "season_to_date_max_normalized_power_w_kg",
+            sf.max("normalized_power_w_kg").over(season_window),
+        )
+        .withColumn(
+            "season_to_date_min_normalized_power_w_kg",
+            sf.min("normalized_power_w_kg").over(season_window),
+        )
+        .withColumn(
+            "season_to_date_max_reactive_strength_index",
+            sf.max("reactive_strength_index").over(season_window),
+        )
+        .withColumn(
+            "season_to_date_min_reactive_strength_index",
+            sf.min("reactive_strength_index").over(season_window),
+        )
+    )
+
+
 class ChronojumpFlow(BaseFlow):
     name = "chronojump"
     help = "Chronojump SQLite medallion pipeline (Bronze -> Silver -> Gold)"
@@ -613,7 +698,9 @@ class ChronojumpFlow(BaseFlow):
             )
         )
         joined = simple.unionByName(reactive_joined)
-        gold = self._attach_athletes(_add_chronojump_measures(joined))
+        gold = _add_chronojump_session_metrics(
+            self._attach_athletes(_add_chronojump_measures(joined))
+        )
         DeltaSink().run(gold, table="gold.chronojump_jump_results", mode="overwrite")
         return gold
 
