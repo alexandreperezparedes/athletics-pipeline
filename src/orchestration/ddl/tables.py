@@ -22,6 +22,7 @@ from __future__ import annotations
 SILVER_TABLES: dict[str, str] = {
     "silver.athletes": """
         athlete_id       INT     NOT NULL,
+        is_active        BOOLEAN,
         alias            STRING  NOT NULL,
         alias_normalized STRING  NOT NULL,
         alias_source     STRING  NOT NULL,
@@ -232,6 +233,7 @@ SILVER_TABLES: dict[str, str] = {
 GOLD_TABLES: dict[str, str] = {
     "gold.athletes": """
         id            INT     NOT NULL,
+        is_active     BOOLEAN,
         name_viz      STRING,
         full_name     STRING,
         name          STRING,

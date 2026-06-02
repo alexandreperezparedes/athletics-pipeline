@@ -37,6 +37,7 @@ def tmp_raw_csv(tmp_path):
     rows = [
         {
             "id": "1",
+            "is_active": "true",
             "name_viz": "Alex",
             "full_name": "Alex Smith",
             "name": "Alex",
@@ -49,6 +50,7 @@ def tmp_raw_csv(tmp_path):
         },
         {
             "id": "2",
+            "is_active": "false",
             "name_viz": "Maria",
             "full_name": "Maria García",
             "name": "Maria",
@@ -61,6 +63,7 @@ def tmp_raw_csv(tmp_path):
         },
         {
             "id": "3",
+            "is_active": "true",
             "name_viz": "Sam",
             "full_name": "Sam",
             "name": "Sam",
@@ -160,6 +163,24 @@ class TestAthletesFlowSilver:
         aliases_only = sorted(r["alias_normalized"] for r in rows)
         assert aliases_only == ["mari g", "maru"]
 
+    def test_silver_keeps_active_flag_on_alias_rows(self, tmp_raw_csv):
+        from src.utils.config import config
+
+        flow = AthletesFlow()
+        flow.run(
+            layers=["bronze", "silver"],
+            raw_base=str(tmp_raw_csv / "raw"),
+            bronze_base=str(tmp_raw_csv / "bronze"),
+            dependencies=False,
+        )
+        silver = config.get_spark().table("silver.athletes")
+
+        active_values = {
+            row["athlete_id"]: row["is_active"]
+            for row in silver.select("athlete_id", "is_active").distinct().collect()
+        }
+        assert active_values == {1: True, 2: False, 3: True}
+
 
 class TestAthletesFlowGold:
     def test_gold_one_row_per_athlete(self, tmp_raw_csv):
@@ -191,6 +212,24 @@ class TestAthletesFlowGold:
         gold = config.get_spark().table("gold.athletes")
         assert gold.schema["id"].dataType.typeName() == "integer"
         assert gold.schema["year"].dataType.typeName() == "integer"
+
+    def test_gold_keeps_active_flag(self, tmp_raw_csv):
+        from src.utils.config import config
+
+        flow = AthletesFlow()
+        flow.run(
+            layers=["bronze", "silver", "gold"],
+            raw_base=str(tmp_raw_csv / "raw"),
+            bronze_base=str(tmp_raw_csv / "bronze"),
+            dependencies=False,
+        )
+        gold = config.get_spark().table("gold.athletes")
+
+        active_values = {
+            row["id"]: row["is_active"]
+            for row in gold.select("id", "is_active").collect()
+        }
+        assert active_values == {1: True, 2: False, 3: True}
 
 
 class TestCascade:
