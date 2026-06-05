@@ -19,6 +19,11 @@ from typing import Any, Dict, List, Optional, Tuple
 from loguru import logger
 
 from ...core.base_flow import BaseFlow, EXPORT_FILENAMES
+from ..adr.etl import AdrFlow
+from ..athletes.etl import AthletesFlow
+from ..chronojump.etl import ChronojumpFlow
+from ..rfea_ranking.etl import RfeaRankingFlow
+from ..sprint_trials.etl import SprintTrialsFlow
 from ....utils.config import config
 
 
@@ -31,6 +36,9 @@ SYNC_MAPPING = {
     ],
     ("adr/jumping_sessions", EXPORT_FILENAMES["jumping_sessions"]): EXPORT_FILENAMES[
         "jumping_sessions"
+    ],
+    ("chronojump_jump_results", EXPORT_FILENAMES["chronojump_jump_results"]): EXPORT_FILENAMES[
+        "chronojump_jump_results"
     ],
     ("rfea_ranking", EXPORT_FILENAMES["rfea_ranking"]): EXPORT_FILENAMES["rfea_ranking"],
 }
@@ -62,6 +70,25 @@ class ExportSyncFlow(BaseFlow):
     def __init__(self) -> None:
         super().__init__()
         self.task_sync = self.make_task(self._sync_exports, task_name="export_sync_sync")
+
+    def _refresh_gold_exports(self, profile: str) -> None:
+        logger.info(f"[export-sync] refreshing Gold exports for profile={profile}")
+        common_kwargs = {
+            "layers": ["gold"],
+            "export": True,
+            "export_profile": profile,
+            "emit_metrics": False,
+            "dependencies": False,
+        }
+
+        AthletesFlow().run(**common_kwargs)
+        SprintTrialsFlow().run(**common_kwargs)
+        AdrFlow().run(
+            collections=["encoder_sessions", "jumping_sessions"],
+            **common_kwargs,
+        )
+        ChronojumpFlow().run(**common_kwargs)
+        RfeaRankingFlow().run(**common_kwargs)
 
     def _sync_exports(self, profile: str) -> Dict[str, str]:
         results: Dict[str, str] = {}
@@ -128,6 +155,7 @@ class ExportSyncFlow(BaseFlow):
     def run(
         self,
         profile: str,
+        refresh: bool = False,
         emit_metrics: bool = True,
         dependencies: bool = True,
     ) -> Dict[str, Any]:
@@ -142,10 +170,13 @@ class ExportSyncFlow(BaseFlow):
         Raises:
             ValueError: If any required export source is missing
         """
+        if refresh:
+            self._refresh_gold_exports(profile)
+
         results = self.task_sync(profile)
         self.publish_run_summary(
             title="export-sync run summary",
-            details={"profile": profile, "synced": sorted(results)},
+            details={"profile": profile, "refresh": refresh, "synced": sorted(results)},
             emit_metrics=emit_metrics,
         )
         if dependencies:
@@ -162,11 +193,21 @@ class ExportSyncFlow(BaseFlow):
             metavar="PROFILE",
             help="Export profile (sample or real)",
         )
+        p.add_argument(
+            "--refresh",
+            action="store_true",
+            default=False,
+            help="Run upstream Gold exports before syncing files to the website.",
+        )
         p.add_argument("--no-dependencies", dest="dependencies", action="store_false", default=True)
         p.set_defaults(func=self._run_from_args)
 
     def _run_from_args(self, args: argparse.Namespace) -> int:
-        self.run(profile=args.profile, dependencies=args.dependencies)
+        self.run(
+            profile=args.profile,
+            refresh=getattr(args, "refresh", False),
+            dependencies=args.dependencies,
+        )
         return 0
 
 
@@ -181,6 +222,16 @@ if __name__ == "__main__":
         help="Export profile (sample or real)",
     )
     parser.add_argument("--no-dependencies", dest="dependencies", action="store_false", default=True)
+    parser.add_argument(
+        "--refresh",
+        action="store_true",
+        default=False,
+        help="Run upstream Gold exports before syncing files to the website.",
+    )
     args = parser.parse_args()
 
-    ExportSyncFlow().run(profile=args.profile, dependencies=args.dependencies)
+    ExportSyncFlow().run(
+        profile=args.profile,
+        refresh=args.refresh,
+        dependencies=args.dependencies,
+    )

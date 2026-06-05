@@ -156,4 +156,15 @@ def test_export_sync_entrypoint_defaults_real_profile(monkeypatch):
 
     _call_entrypoint(deployments.export_sync)
 
-    assert calls == [{"profile": "real", "emit_metrics": True, "dependencies": True}]
+    assert calls == [
+        {"profile": "real", "refresh": False, "emit_metrics": True, "dependencies": True}
+    ]
+
+
+def test_export_sync_entrypoint_can_refresh_exports(monkeypatch):
+    calls = []
+    monkeypatch.setattr(deployments, "ExportSyncFlow", lambda: _FakeFlow(calls))
+
+    _call_entrypoint(deployments.export_sync, profile="real", refresh=True)
+
+    assert calls[0]["refresh"] is True

@@ -59,6 +59,11 @@ class TestSyncMapping:
         key = ("rfea_ranking", "rfea_ranking.json")
         assert SYNC_MAPPING[key] == "rfea_ranking.json"
 
+    def test_chronojump_maps_to_chronojump_json(self):
+        """chronojump jump results should map to chronojump_jump_results.json."""
+        key = ("chronojump_jump_results", "chronojump_jump_results.json")
+        assert SYNC_MAPPING[key] == "chronojump_jump_results.json"
+
 
 class TestExportSyncFlowRun:
     """Test the full run method behavior."""
@@ -89,6 +94,7 @@ class TestExportSyncFlowRun:
                 "sprint_trials.json",
                 "adr_encoder.json",
                 "adr_jumping.json",
+                "chronojump_jump_results.json",
                 "rfea_ranking.json",
             ],
         )
@@ -102,6 +108,7 @@ class TestExportSyncFlowRun:
         assert "sprint_trials" in results
         assert "adr/encoder_sessions" in results
         assert "adr/jumping_sessions" in results
+        assert "chronojump_jump_results" in results
         assert "rfea_ranking" in results
 
     def test_fails_when_source_dir_missing(self, tmp_path, monkeypatch):
@@ -128,6 +135,7 @@ class TestExportSyncFlowRun:
                 "sprint_trials.json",
                 "adr_encoder.json",
                 "adr_jumping.json",
+                "chronojump_jump_results.json",
                 "rfea_ranking.json",
             ],
         )
@@ -137,13 +145,14 @@ class TestExportSyncFlowRun:
         flow = ExportSyncFlow()
         results = flow.run(profile="sample")
 
-        assert len(results) == 5
+        assert len(results) == 6
         for entity_name in results:
             assert entity_name in [
                 "athletes",
                 "sprint_trials",
                 "adr/encoder_sessions",
                 "adr/jumping_sessions",
+                "chronojump_jump_results",
                 "rfea_ranking",
             ]
 
@@ -281,3 +290,95 @@ class TestExportSyncFlowRun:
 
         target = repo_root / "website" / "data" / "athletes.json"
         assert target.read_text(encoding="utf-8") == source_content
+
+    def test_run_refreshes_gold_exports_before_sync(self, monkeypatch):
+        calls = []
+
+        flow = ExportSyncFlow()
+        monkeypatch.setattr(
+            flow,
+            "_refresh_gold_exports",
+            lambda profile: calls.append(("refresh", profile)),
+        )
+        monkeypatch.setattr(
+            flow,
+            "task_sync",
+            lambda profile: calls.append(("sync", profile)) or {"athletes": "ok"},
+        )
+
+        result = flow.run(profile="real", refresh=True, emit_metrics=False, dependencies=False)
+
+        assert result == {"athletes": "ok"}
+        assert calls == [("refresh", "real"), ("sync", "real")]
+
+    def test_refresh_gold_exports_runs_exporters_for_mapped_gold_layers(self, monkeypatch):
+        calls = []
+
+        class FakeFlow:
+            def __init__(self, name):
+                self.name = name
+
+            def run(self, **kwargs):
+                calls.append((self.name, kwargs))
+
+        monkeypatch.setattr(export_sync, "AthletesFlow", lambda: FakeFlow("athletes"))
+        monkeypatch.setattr(export_sync, "SprintTrialsFlow", lambda: FakeFlow("sprint_trials"))
+        monkeypatch.setattr(export_sync, "AdrFlow", lambda: FakeFlow("adr"))
+        monkeypatch.setattr(export_sync, "ChronojumpFlow", lambda: FakeFlow("chronojump"))
+        monkeypatch.setattr(export_sync, "RfeaRankingFlow", lambda: FakeFlow("rfea_ranking"))
+
+        ExportSyncFlow()._refresh_gold_exports(profile="real")
+
+        assert calls == [
+            (
+                "athletes",
+                {
+                    "layers": ["gold"],
+                    "export": True,
+                    "export_profile": "real",
+                    "emit_metrics": False,
+                    "dependencies": False,
+                },
+            ),
+            (
+                "sprint_trials",
+                {
+                    "layers": ["gold"],
+                    "export": True,
+                    "export_profile": "real",
+                    "emit_metrics": False,
+                    "dependencies": False,
+                },
+            ),
+            (
+                "adr",
+                {
+                    "collections": ["encoder_sessions", "jumping_sessions"],
+                    "layers": ["gold"],
+                    "export": True,
+                    "export_profile": "real",
+                    "emit_metrics": False,
+                    "dependencies": False,
+                },
+            ),
+            (
+                "chronojump",
+                {
+                    "layers": ["gold"],
+                    "export": True,
+                    "export_profile": "real",
+                    "emit_metrics": False,
+                    "dependencies": False,
+                },
+            ),
+            (
+                "rfea_ranking",
+                {
+                    "layers": ["gold"],
+                    "export": True,
+                    "export_profile": "real",
+                    "emit_metrics": False,
+                    "dependencies": False,
+                },
+            ),
+        ]

@@ -143,11 +143,13 @@ def chronojump(
 
 def export_sync(
     profile: Optional[str] = None,
+    refresh: bool = False,
     emit_metrics: bool = True,
     dependencies: bool = True,
 ) -> Dict[str, Any]:
     return ExportSyncFlow().run(
         profile=profile or deployment_export_profile(),
+        refresh=refresh,
         emit_metrics=emit_metrics,
         dependencies=dependencies,
     )

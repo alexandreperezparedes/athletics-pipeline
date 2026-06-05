@@ -108,7 +108,7 @@ def test_export_sync_handler_uses_run(monkeypatch):
     _assert_handler_uses_run(
         monkeypatch,
         ExportSyncFlow(),
-        argparse.Namespace(profile="real", dependencies=True),
+        argparse.Namespace(profile="real", refresh=True, dependencies=True),
     )
 
 
