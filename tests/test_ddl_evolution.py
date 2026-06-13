@@ -54,6 +54,44 @@ def test_evolution_dry_run_plans_without_executing(monkeypatch):
     assert stats["manual_planned"] == 1
 
 
+def test_evolution_dry_run_logs_actionable_summary(monkeypatch):
+    fake = _FakeSpark({"silver.sample": ["col_a"], "silver.missing_source": ["col_a"]})
+    messages = []
+
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(
+        evolution,
+        "all_tables",
+        lambda: {"silver.sample": "col_a STRING,\ncol_b STRING"},
+    )
+    monkeypatch.setattr(
+        evolution,
+        "MANUAL_CHANGES",
+        [
+            {
+                "id": "rename_missing",
+                "table": "silver.missing_source",
+                "op": "rename_column",
+                "params": {"old": "old_col", "new": "new_col"},
+            }
+        ],
+    )
+
+    sink_id = evolution.logger.add(lambda message: messages.append(message.record["message"]))
+    try:
+        evolution.run(dry_run=True)
+    finally:
+        evolution.logger.remove(sink_id)
+
+    summary = messages[-1]
+    assert summary.startswith("Evolution summary [DRY-RUN]")
+    assert "Planned changes (1)" in summary
+    assert "- silver.sample: ADD COLUMNS (col_b STRING)" in summary
+    assert "Warnings (1)" in summary
+    assert "- Skip manual change (source and target missing)" in summary
+    assert "Already applied / skipped (0)" in summary
+
+
 def test_evolution_executes_alter_when_not_dry_run(monkeypatch):
     fake = _FakeSpark({"silver.sample": ["col_a"]})
 

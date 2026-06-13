@@ -718,6 +718,51 @@ def _apply_manual_change(change: ManualChange, dry_run: bool = False) -> str:
     return "warning"
 
 
+def _summarize_action(message: str) -> str | None:
+    prefixes = (
+        "[DRY-RUN] Auto-evolve ",
+        "[DRY-RUN] Manual change on ",
+        "[DRY-RUN] Resume manual change on ",
+        "Auto-evolved ",
+        "Applied manual change on ",
+        "Resumed manual change on ",
+    )
+    for prefix in prefixes:
+        if message.startswith(prefix):
+            return message.removeprefix(prefix)
+    return None
+
+
+def _log_summary(
+    *,
+    dry_run: bool,
+    stats: EvolutionStats,
+    events: list[tuple[int, str]],
+) -> None:
+    changes = [
+        action
+        for _, message in events
+        if (action := _summarize_action(message)) is not None
+    ]
+    warnings = [message for level, message in events if level >= 30]
+    skipped = stats["auto_skipped"] + stats["manual_skipped"]
+    mode = "DRY-RUN" if dry_run else "APPLY"
+    change_label = "Planned changes" if dry_run else "Applied changes"
+
+    lines = [f"Evolution summary [{mode}]", f"{change_label} ({len(changes)})"]
+    lines.extend(f"- {change}" for change in changes)
+    if not changes:
+        lines.append("- None")
+
+    lines.append(f"Warnings ({len(warnings)})")
+    lines.extend(f"- {warning}" for warning in warnings)
+    if not warnings:
+        lines.append("- None")
+
+    lines.append(f"Already applied / skipped ({skipped})")
+    logger.info("\n".join(lines))
+
+
 def run(dry_run: bool = False) -> EvolutionStats:
     stats: EvolutionStats = {
         "auto_applied": 0,
@@ -732,60 +777,56 @@ def run(dry_run: bool = False) -> EvolutionStats:
         "warnings": 0,
     }
 
-    for table, columns_ddl in all_tables().items():
-        if spark.catalog.tableExists(table):
-            live_meta = _live_column_meta(table)
-            proposals = _infer_rename_proposals(
-                table=table,
-                live_columns=set(live_meta.keys()),
-                expected_columns=set(_parse_contract_columns(columns_ddl).keys()),
-                live_meta=live_meta,
-                expected_meta=_parse_contract_meta(columns_ddl),
-                manual_aliases=MANUAL_RENAME_ALIASES,
-            )
-            stats["rename_confirmed_proposed"] += len(proposals["confirmed"])
-            stats["rename_possible_flagged"] += len(proposals["possible"])
-            stats["rename_ambiguous_rejected"] += proposals["ambiguous_rejected"][0]["count"]
-
-        result = _auto_add_missing_columns(table, columns_ddl, dry_run=dry_run)
-        if result == "applied":
-            stats["auto_applied"] += 1
-        elif result == "skipped":
-            stats["auto_skipped"] += 1
-        elif result == "planned":
-            stats["auto_planned"] += 1
-        else:
-            stats["warnings"] += 1
-
-    for change in MANUAL_CHANGES:
-        result = _apply_manual_change(change, dry_run=dry_run)
-        if result == "applied":
-            stats["manual_applied"] += 1
-        elif result == "skipped":
-            stats["manual_skipped"] += 1
-        elif result == "planned":
-            stats["manual_planned"] += 1
-        else:
-            stats["warnings"] += 1
-
-    mode = "DRY-RUN" if dry_run else "APPLY"
-    logger.info(
-        "Evolution summary [{}] auto_applied={} auto_planned={} auto_skipped={} "
-        "manual_applied={} manual_planned={} manual_skipped={} "
-        "rename_confirmed_proposed={} rename_possible_flagged={} "
-        "rename_ambiguous_rejected={} warnings={}",
-        mode,
-        stats["auto_applied"],
-        stats["auto_planned"],
-        stats["auto_skipped"],
-        stats["manual_applied"],
-        stats["manual_planned"],
-        stats["manual_skipped"],
-        stats["rename_confirmed_proposed"],
-        stats["rename_possible_flagged"],
-        stats["rename_ambiguous_rejected"],
-        stats["warnings"],
+    events: list[tuple[int, str]] = []
+    sink_id = logger.add(
+        lambda message: events.append(
+            (message.record["level"].no, message.record["message"])
+        ),
+        level="INFO",
+        filter=lambda record: record["name"] == __name__,
     )
+    try:
+        for table, columns_ddl in all_tables().items():
+            if spark.catalog.tableExists(table):
+                live_meta = _live_column_meta(table)
+                proposals = _infer_rename_proposals(
+                    table=table,
+                    live_columns=set(live_meta.keys()),
+                    expected_columns=set(_parse_contract_columns(columns_ddl).keys()),
+                    live_meta=live_meta,
+                    expected_meta=_parse_contract_meta(columns_ddl),
+                    manual_aliases=MANUAL_RENAME_ALIASES,
+                )
+                stats["rename_confirmed_proposed"] += len(proposals["confirmed"])
+                stats["rename_possible_flagged"] += len(proposals["possible"])
+                stats["rename_ambiguous_rejected"] += proposals["ambiguous_rejected"][0][
+                    "count"
+                ]
+
+            result = _auto_add_missing_columns(table, columns_ddl, dry_run=dry_run)
+            if result == "applied":
+                stats["auto_applied"] += 1
+            elif result == "skipped":
+                stats["auto_skipped"] += 1
+            elif result == "planned":
+                stats["auto_planned"] += 1
+            else:
+                stats["warnings"] += 1
+
+        for change in MANUAL_CHANGES:
+            result = _apply_manual_change(change, dry_run=dry_run)
+            if result == "applied":
+                stats["manual_applied"] += 1
+            elif result == "skipped":
+                stats["manual_skipped"] += 1
+            elif result == "planned":
+                stats["manual_planned"] += 1
+            else:
+                stats["warnings"] += 1
+    finally:
+        logger.remove(sink_id)
+
+    _log_summary(dry_run=dry_run, stats=stats, events=events)
     return stats
 
 

@@ -25,6 +25,10 @@ uv run python -m src.orchestration.ddl --evolution --dry-run
 uv run python -m src.orchestration.ddl --evolution
 ```
 
+The same workflow is available in Prefect as `schema-evolution/local`. Its
+deployment defaults to `dry_run=true`; set it to `false` to apply the planned
+changes.
+
 ## Rename vs Add (Strict-Safety Strategy)
 
 Auto mode can detect likely rename candidates, but it does not execute them.

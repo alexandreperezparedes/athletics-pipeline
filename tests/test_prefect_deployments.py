@@ -2,6 +2,7 @@ import subprocess
 import sys
 
 from src.orchestration import prefect_deployments as deployments
+from src.orchestration.ddl import evolution as ddl_evolution
 
 
 def test_deployment_entrypoints_load_as_prefect_flows():
@@ -168,3 +169,32 @@ def test_export_sync_entrypoint_can_refresh_exports(monkeypatch):
     _call_entrypoint(deployments.export_sync, profile="real", refresh=True)
 
     assert calls[0]["refresh"] is True
+
+
+def test_schema_evolution_entrypoint_runs_ddl_evolution(monkeypatch):
+    calls = []
+    prefect_logs = []
+
+    class _FakePrefectLogger:
+        def log(self, level, message):
+            prefect_logs.append((level, message))
+
+    def _run_evolution(dry_run=False):
+        ddl_evolution.logger.info("[DRY-RUN] Manual change on silver.sample: DROP COLUMN old")
+        calls.append(dry_run)
+        return {"manual_planned": 2}
+
+    monkeypatch.setattr(deployments, "get_run_logger", lambda: _FakePrefectLogger())
+    monkeypatch.setattr(
+        ddl_evolution,
+        "run",
+        _run_evolution,
+    )
+
+    result = _call_entrypoint(deployments.schema_evolution, dry_run=True)
+
+    assert calls == [True]
+    assert result == {"manual_planned": 2}
+    assert prefect_logs == [
+        (20, "[DRY-RUN] Manual change on silver.sample: DROP COLUMN old")
+    ]

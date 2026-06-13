@@ -47,13 +47,15 @@ def test_prefect_yaml_uses_concrete_local_values_for_no_prompt_deploy():
 def test_prefect_yaml_runs_dependencies_by_default():
     data = _prefect_yaml()
     for deployment in data["deployments"]:
-        assert deployment["parameters"]["dependencies"] is True
+        if "dependencies" in deployment["parameters"]:
+            assert deployment["parameters"]["dependencies"] is True
 
 
 def test_prefect_yaml_schedules_are_paused():
     data = _prefect_yaml()
     for deployment in data["deployments"]:
-        assert deployment["schedules"][0]["active"] is False
+        for schedule in deployment.get("schedules", []):
+            assert schedule["active"] is False
 
 
 def test_rfea_schedule_is_weekly():

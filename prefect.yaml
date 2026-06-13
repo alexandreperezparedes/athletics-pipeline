@@ -138,3 +138,11 @@ deployments:
       - cron: "30 7 * * *"
         timezone: Europe/Madrid
         active: false
+
+  - name: local
+    entrypoint: src.orchestration.prefect_deployments:schema_evolution
+    work_pool:
+      name: athletics-local
+      work_queue_name: default
+    parameters:
+      dry_run: true

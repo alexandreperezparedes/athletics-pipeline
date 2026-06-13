@@ -140,9 +140,12 @@ rfea-ranking/local
 chronojump/local-incremental
 chronojump/local-full
 export-sync/local
+schema-evolution/local
 ```
 
-Schedules are defined but paused by default. Manual runs from the UI or CLI use the same deployment as future scheduled runs, so history stays in one place.
+ETL schedules are defined but paused by default. `schema-evolution/local` is
+manual-only and defaults to `dry_run=true`; set it to `false` after reviewing
+the planned changes.
 
 Useful environment variables:
 

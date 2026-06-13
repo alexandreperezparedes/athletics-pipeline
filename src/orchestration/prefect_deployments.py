@@ -3,6 +3,9 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional
 
+from loguru import logger as loguru_logger
+from prefect import get_run_logger
+
 from .core.builder import _wrap_as_flow
 from .core.runtime import deployment_export_profile
 from .flows import (
@@ -155,9 +158,25 @@ def export_sync(
     )
 
 
+def schema_evolution(dry_run: bool = True) -> Dict[str, Any]:
+    from .ddl import evolution as ddl_evolution
+
+    prefect_logger = get_run_logger()
+
+    def forward_to_prefect(message: Any) -> None:
+        prefect_logger.log(message.record["level"].no, message.record["message"])
+
+    sink_id = loguru_logger.add(forward_to_prefect, level="INFO")
+    try:
+        return ddl_evolution.run(dry_run=dry_run)
+    finally:
+        loguru_logger.remove(sink_id)
+
+
 athletes = _wrap_as_flow(athletes, name="athletes")
 sprint_trials = _wrap_as_flow(sprint_trials, name="sprint-trials")
 adr = _wrap_as_flow(adr, name="adr")
 rfea_ranking = _wrap_as_flow(rfea_ranking, name="rfea-ranking")
 chronojump = _wrap_as_flow(chronojump, name="chronojump")
 export_sync = _wrap_as_flow(export_sync, name="export-sync")
+schema_evolution = _wrap_as_flow(schema_evolution, name="schema-evolution")
