@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import argparse
 import os
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import pyspark.sql.functions as sf
@@ -200,7 +199,7 @@ class SprintTrialsFlow(BaseFlow):
         for step in silver_steps:
             normalized = step.run(normalized, "sprint_trials")
         normalized = normalized.dropDuplicates()
-        normalized = normalized.withColumn("_updated_at", sf.lit(datetime.now().isoformat()))
+        normalized = normalized.withColumn("_updated_at", sf.current_timestamp())
         row_count = normalized.count()
         DeltaSink().run(normalized, table="silver.sprint_trials", mode="overwrite")
         logger.info(f"[sprint_trials] Silver: {row_count} rows")

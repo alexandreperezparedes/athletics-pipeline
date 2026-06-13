@@ -77,6 +77,7 @@ RFEA_RANKING_STEPS: dict = {
                 [
                     CastSpec("page_number", "int"),
                     CastSpec("position", "int"),
+                    CastSpec("fetched_at", "timestamp"),
                 ]
             ),
             DropStep(["athlete_id"]),

@@ -26,7 +26,7 @@ SILVER_TABLES: dict[str, str] = {
         alias            STRING  NOT NULL,
         alias_normalized STRING  NOT NULL,
         alias_source     STRING  NOT NULL,
-        _updated_at      STRING  NOT NULL
+        _updated_at      TIMESTAMP NOT NULL
     """,
     "silver.sprint_trials": """
         date           STRING,
@@ -37,7 +37,7 @@ SILVER_TABLES: dict[str, str] = {
         start_distance DOUBLE,
         split_distance DOUBLE,
         end_distance   DOUBLE,
-        _updated_at    STRING NOT NULL
+        _updated_at    TIMESTAMP NOT NULL
     """,
     "silver.adr_encoder_sessions": """
         session_id      STRING,
@@ -57,7 +57,7 @@ SILVER_TABLES: dict[str, str] = {
         fatigue         DOUBLE,
         pct_1rm         DOUBLE,
         exercise_id     STRING,
-        _updated_at     STRING NOT NULL
+        _updated_at     TIMESTAMP NOT NULL
     """,
     "silver.adr_jumping_sessions": """
         session_id       STRING,
@@ -74,7 +74,7 @@ SILVER_TABLES: dict[str, str] = {
         load             DOUBLE,
         exercise         STRING,
         exercise_id      STRING,
-        _updated_at      STRING NOT NULL
+        _updated_at      TIMESTAMP NOT NULL
     """,
     "silver.adr_progress": """
         _doc_id         STRING,
@@ -85,7 +85,7 @@ SILVER_TABLES: dict[str, str] = {
         progression_1rm_text STRING,
         record_date     STRING,
         record_row      STRING,
-        _updated_at     STRING NOT NULL
+        _updated_at     TIMESTAMP NOT NULL
     """,
     "silver.adr_velocity_profiles": """
         _doc_id        STRING,
@@ -102,7 +102,7 @@ SILVER_TABLES: dict[str, str] = {
         velocity_ms    DOUBLE,
         pct_1rm        DOUBLE,
         power_w        DOUBLE,
-        _updated_at    STRING NOT NULL
+        _updated_at    TIMESTAMP NOT NULL
     """,
     "silver.rfea_ranking": """
         rfea_athlete_id   STRING,
@@ -135,19 +135,19 @@ SILVER_TABLES: dict[str, str] = {
         source_url        STRING,
         page_number       INT,
         filters           STRING,
-        fetched_at        STRING,
+        fetched_at        TIMESTAMP,
         scope_key         STRING,
         row_hash          STRING,
-        _updated_at       STRING NOT NULL
+        _updated_at       TIMESTAMP NOT NULL
     """,
     "silver.rfea_ranking_state": """
         scope_key       STRING,
         last_page       INT,
         last_seen_hash  STRING,
-        last_crawled_at STRING,
+        last_crawled_at TIMESTAMP,
         status          STRING,
         error_count     INT,
-        _updated_at     STRING NOT NULL
+        _updated_at     TIMESTAMP NOT NULL
     """,
     "silver.chronojump_sessions": """
         source_session_id INT,
@@ -155,7 +155,7 @@ SILVER_TABLES: dict[str, str] = {
         place             STRING,
         session_date      DATE,
         comments          STRING,
-        _updated_at       STRING NOT NULL
+        _updated_at       TIMESTAMP NOT NULL
     """,
     "silver.chronojump_persons": """
         source_person_id INT,
@@ -163,7 +163,7 @@ SILVER_TABLES: dict[str, str] = {
         sex              STRING,
         birth_date       DATE,
         description      STRING,
-        _updated_at      STRING NOT NULL
+        _updated_at      TIMESTAMP NOT NULL
     """,
     "silver.chronojump_person_sessions": """
         source_person_session_id INT,
@@ -172,14 +172,14 @@ SILVER_TABLES: dict[str, str] = {
         height_cm                DOUBLE,
         weight_kg                DOUBLE,
         comments                 STRING,
-        _updated_at              STRING NOT NULL
+        _updated_at              TIMESTAMP NOT NULL
     """,
     "silver.chronojump_jump_types": """
         jump_type         STRING,
         start_in          INT,
         weight            INT,
         description       STRING,
-        _updated_at       STRING NOT NULL
+        _updated_at       TIMESTAMP NOT NULL
     """,
     "silver.chronojump_reactive_jump_types": """
         jump_type         STRING,
@@ -188,7 +188,7 @@ SILVER_TABLES: dict[str, str] = {
         jumps_limited     INT,
         fixed_value       DOUBLE,
         description       STRING,
-        _updated_at       STRING NOT NULL
+        _updated_at       TIMESTAMP NOT NULL
     """,
     "silver.chronojump_jumps": """
         source_jump_id    INT,
@@ -203,7 +203,7 @@ SILVER_TABLES: dict[str, str] = {
         angle             DOUBLE,
         simulated         INT,
         test_datetime     TIMESTAMP,
-        _updated_at       STRING NOT NULL
+        _updated_at       TIMESTAMP NOT NULL
     """,
     "silver.chronojump_reactive_jumps": """
         source_jump_id    INT,
@@ -225,7 +225,7 @@ SILVER_TABLES: dict[str, str] = {
         angle_string      STRING,
         simulated         INT,
         test_datetime     TIMESTAMP,
-        _updated_at       STRING NOT NULL
+        _updated_at       TIMESTAMP NOT NULL
     """,
 }
 

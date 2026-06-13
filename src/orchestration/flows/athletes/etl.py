@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import argparse
 import os
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import pyspark.sql.functions as sf
@@ -99,7 +98,7 @@ class AthletesFlow(BaseFlow):
         for step in silver_steps:
             df = step.run(df, "athletes")
         df = df.dropDuplicates(["athlete_id", "alias_normalized"])
-        df = df.withColumn("_updated_at", sf.lit(datetime.now().isoformat()))
+        df = df.withColumn("_updated_at", sf.current_timestamp())
 
         DeltaSink().run(df, table="silver.athletes", mode="overwrite")
         logger.info(f"[athletes] Silver: {df.count()} alias rows")

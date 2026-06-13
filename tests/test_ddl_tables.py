@@ -17,6 +17,17 @@ def test_silver_tables_all_have_updated_at():
         assert "_updated_at" in ddl, f"{full_name} missing _updated_at"
 
 
+def test_silver_metadata_dates_are_timestamps():
+    for full_name, ddl in SILVER_TABLES.items():
+        assert "_updated_at" in ddl
+        assert "_updated_at" in ddl and "TIMESTAMP" in next(
+            line for line in ddl.splitlines() if "_updated_at" in line
+        ), f"{full_name}._updated_at is not TIMESTAMP"
+
+    assert "fetched_at        TIMESTAMP" in SILVER_TABLES["silver.rfea_ranking"]
+    assert "last_crawled_at TIMESTAMP" in SILVER_TABLES["silver.rfea_ranking_state"]
+
+
 def test_silver_tables_no_ingest_timestamp():
     for full_name, ddl in SILVER_TABLES.items():
         assert "_ingest_timestamp" not in ddl, f"{full_name} still has _ingest_timestamp"

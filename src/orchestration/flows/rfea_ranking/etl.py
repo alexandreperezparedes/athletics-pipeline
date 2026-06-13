@@ -305,7 +305,7 @@ class RfeaRankingFlow(BaseFlow):
         for step in RFEA_RANKING_STEPS["rfea_ranking"]["silver"]:
             df = step.run(df, "rfea_ranking")
         df = df.dropDuplicates(["row_hash"]).withColumn(
-            "_updated_at", sf.lit(datetime.now().isoformat())
+            "_updated_at", sf.current_timestamp()
         )
         DeltaSink().run(df, table="silver.rfea_ranking", mode="overwrite")
         return df

@@ -244,6 +244,53 @@ MANUAL_CHANGES: list[ManualChange] = [
     },
 ]
 
+SILVER_TIMESTAMP_COLUMNS: dict[str, tuple[str, ...]] = {
+    "silver.athletes": ("_updated_at",),
+    "silver.sprint_trials": ("_updated_at",),
+    "silver.adr_encoder_sessions": ("_updated_at",),
+    "silver.adr_jumping_sessions": ("_updated_at",),
+    "silver.adr_progress": ("_updated_at",),
+    "silver.adr_velocity_profiles": ("_updated_at",),
+    "silver.rfea_ranking": ("_updated_at", "fetched_at"),
+    "silver.rfea_ranking_state": ("_updated_at", "last_crawled_at"),
+}
+
+_COLUMN_MAPPING_PROPERTIES = {
+    "delta.columnMapping.mode": "name",
+    "delta.minReaderVersion": "2",
+    "delta.minWriterVersion": "5",
+}
+_tables_with_column_mapping = {
+    change["table"]
+    for change in MANUAL_CHANGES
+    if change["op"] == "set_tblproperties"
+    and change["params"].get("properties", {}).get("delta.columnMapping.mode") == "name"
+}
+for _table, _columns in SILVER_TIMESTAMP_COLUMNS.items():
+    _id_prefix = _table.replace(".", "_")
+    if _table not in _tables_with_column_mapping:
+        MANUAL_CHANGES.append(
+            {
+                "id": f"{_id_prefix}_set_tblproperties_column_mapping_for_timestamps_v01",
+                "table": _table,
+                "op": "set_tblproperties",
+                "params": {"properties": dict(_COLUMN_MAPPING_PROPERTIES)},
+            }
+        )
+    for _column in _columns:
+        MANUAL_CHANGES.append(
+            {
+                "id": f"{_id_prefix}_cast_{_column}_to_timestamp_v01",
+                "table": _table,
+                "op": "cast_column",
+                "params": {
+                    "column": _column,
+                    "target_type": "TIMESTAMP",
+                    "expression": "try_cast({column} AS TIMESTAMP)",
+                },
+            }
+        )
+
 
 MANUAL_RENAME_ALIASES: dict[str, dict[str, str]] = {
     "silver.adr_progress": {
@@ -253,26 +300,6 @@ MANUAL_RENAME_ALIASES: dict[str, dict[str, str]] = {
     },
     "silver.rfea_ranking": {
         "athlete_id": "rfea_athlete_id",
-    },
-    "silver.chronojump_jumps": {
-        "tv": "flight_time",
-        "tc": "contact_time",
-    },
-    "silver.chronojump_reactive_jumps": {
-        "tv_max": "max_flight_time",
-        "tc_max": "max_contact_time",
-        "tv_avg": "avg_flight_time",
-        "tc_avg": "avg_contact_time",
-        "tv_string": "flight_times",
-        "tc_string": "contact_times",
-    },
-    "gold.chronojump_jump_results": {
-        "tv": "flight_time",
-        "tc": "contact_time",
-        "tv_max": "max_flight_time",
-        "tc_max": "max_contact_time",
-        "tv_avg": "avg_flight_time",
-        "tc_avg": "avg_contact_time",
     },
 }
 

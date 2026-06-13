@@ -459,7 +459,7 @@ class ChronojumpFlow(BaseFlow):
         return current
 
     def _silver(self) -> dict[str, DataFrame]:
-        updated_at = datetime.now().isoformat()
+        updated_at = sf.current_timestamp()
         outputs = {
             "session": self._silver_sessions(updated_at),
             "person77": self._silver_persons(updated_at),
@@ -473,7 +473,7 @@ class ChronojumpFlow(BaseFlow):
             DeltaSink().run(df, table=CURATED_ENTITIES[source_table], mode="overwrite")
         return outputs
 
-    def _silver_sessions(self, updated_at: str) -> DataFrame:
+    def _silver_sessions(self, updated_at: Any) -> DataFrame:
         df = self._ensure_columns(
             self._current_rows("session"), ["uniqueID", "name", "place", "date", "comments"]
         )
@@ -483,9 +483,9 @@ class ChronojumpFlow(BaseFlow):
             "place",
             _safe_date("date").alias("session_date"),
             "comments",
-        ).withColumn("_updated_at", sf.lit(updated_at))
+        ).withColumn("_updated_at", updated_at)
 
-    def _silver_persons(self, updated_at: str) -> DataFrame:
+    def _silver_persons(self, updated_at: Any) -> DataFrame:
         df = self._ensure_columns(
             self._current_rows("person77"), ["uniqueID", "name", "sex", "dateborn", "description"]
         )
@@ -495,9 +495,9 @@ class ChronojumpFlow(BaseFlow):
             "sex",
             _safe_date("dateborn").alias("birth_date"),
             "description",
-        ).withColumn("_updated_at", sf.lit(updated_at))
+        ).withColumn("_updated_at", updated_at)
 
-    def _silver_person_sessions(self, updated_at: str) -> DataFrame:
+    def _silver_person_sessions(self, updated_at: Any) -> DataFrame:
         df = self._ensure_columns(
             self._current_rows("personSession77"),
             ["uniqueID", "personID", "sessionID", "height", "weight", "comments"],
@@ -509,9 +509,9 @@ class ChronojumpFlow(BaseFlow):
             sf.col("height").cast("double").alias("height_cm"),
             sf.col("weight").cast("double").alias("weight_kg"),
             "comments",
-        ).withColumn("_updated_at", sf.lit(updated_at))
+        ).withColumn("_updated_at", updated_at)
 
-    def _silver_jump_types(self, updated_at: str) -> DataFrame:
+    def _silver_jump_types(self, updated_at: Any) -> DataFrame:
         df = self._ensure_columns(
             self._current_rows("jumpType"), ["name", "startIn", "weight", "description"]
         )
@@ -520,9 +520,9 @@ class ChronojumpFlow(BaseFlow):
             sf.col("startIn").cast("int").alias("start_in"),
             sf.col("weight").cast("int").alias("weight"),
             "description",
-        ).withColumn("_updated_at", sf.lit(updated_at))
+        ).withColumn("_updated_at", updated_at)
 
-    def _silver_reactive_jump_types(self, updated_at: str) -> DataFrame:
+    def _silver_reactive_jump_types(self, updated_at: Any) -> DataFrame:
         df = self._ensure_columns(
             self._current_rows("jumpRjType"),
             ["name", "startIn", "weight", "jumpsLimited", "fixedValue", "description"],
@@ -534,9 +534,9 @@ class ChronojumpFlow(BaseFlow):
             sf.col("jumpsLimited").cast("int").alias("jumps_limited"),
             sf.col("fixedValue").cast("double").alias("fixed_value"),
             "description",
-        ).withColumn("_updated_at", sf.lit(updated_at))
+        ).withColumn("_updated_at", updated_at)
 
-    def _silver_jumps(self, updated_at: str) -> DataFrame:
+    def _silver_jumps(self, updated_at: Any) -> DataFrame:
         fields = [
             "uniqueID",
             "personID",
@@ -565,9 +565,9 @@ class ChronojumpFlow(BaseFlow):
             sf.col("angle").cast("double").alias("angle"),
             sf.col("simulated").cast("int").alias("simulated"),
             _safe_timestamp("datetime").alias("test_datetime"),
-        ).withColumn("_updated_at", sf.lit(updated_at))
+        ).withColumn("_updated_at", updated_at)
 
-    def _silver_reactive_jumps(self, updated_at: str) -> DataFrame:
+    def _silver_reactive_jumps(self, updated_at: Any) -> DataFrame:
         fields = [
             "uniqueID",
             "personID",
@@ -610,7 +610,7 @@ class ChronojumpFlow(BaseFlow):
             sf.col("angleString").alias("angle_string"),
             sf.col("simulated").cast("int").alias("simulated"),
             _safe_timestamp("datetime").alias("test_datetime"),
-        ).withColumn("_updated_at", sf.lit(updated_at))
+        ).withColumn("_updated_at", updated_at)
 
     def _gold(self) -> DataFrame:
         spark = config.get_spark()

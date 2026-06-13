@@ -112,7 +112,7 @@ class AdrFlow(BaseFlow):
             return df
         for step in silver_steps:
             df = step.run(df, collection)
-        df = df.withColumn("_updated_at", sf.lit(datetime.now().isoformat()))
+        df = df.withColumn("_updated_at", sf.current_timestamp())
         DeltaSink().run(df, table=f"silver.adr_{collection}", mode="overwrite")
         logger.info(f"[{collection}] Silver: {df.count()} rows")
         return df
