@@ -109,6 +109,34 @@ def test_auto_add_missing_columns_skips_pending_rename_targets(monkeypatch):
     ]
 
 
+def test_auto_add_missing_columns_skips_pending_cast_targets(monkeypatch):
+    fake = _FakeSpark(
+        {"silver.sprint_trials": ["date__evolution_timestamp", "split_time"]}
+    )
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(
+        evolution,
+        "MANUAL_CHANGES",
+        [
+            {
+                "id": "silver_sprint_trials_cast_date_to_timestamp_v01",
+                "table": "silver.sprint_trials",
+                "op": "cast_column",
+                "params": {"column": "date", "target_type": "TIMESTAMP"},
+            }
+        ],
+    )
+
+    result = evolution._auto_add_missing_columns(
+        "silver.sprint_trials",
+        "date TIMESTAMP,\nsplit_time DOUBLE",
+        dry_run=False,
+    )
+
+    assert result == "skipped"
+    assert fake.sql_calls == []
+
+
 def test_evolution_sets_column_mapping_before_adr_progress_renames(monkeypatch):
     fake = _FakeSpark(
         {

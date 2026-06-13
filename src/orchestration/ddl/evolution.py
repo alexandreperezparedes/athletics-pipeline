@@ -318,11 +318,17 @@ def _parse_contract_meta(columns_ddl: str) -> dict[str, ColumnMeta]:
 def _pending_rename_targets(table: str) -> set[str]:
     targets: set[str] = set()
     for change in MANUAL_CHANGES:
-        if change.get("table") != table or change.get("op") != "rename_column":
+        if change.get("table") != table:
             continue
-        new_name = str(change.get("params", {}).get("new", "")).strip()
-        if new_name:
-            targets.add(new_name)
+        params = change.get("params", {})
+        if change.get("op") == "rename_column":
+            target = str(params.get("new", "")).strip()
+        elif change.get("op") == "cast_column":
+            target = str(params.get("column", "")).strip()
+        else:
+            target = ""
+        if target:
+            targets.add(target)
     return targets
 
 
@@ -584,13 +590,119 @@ def _apply_drop_column(table: str, params: Mapping[str, Any], dry_run: bool = Fa
     return "applied"
 
 
+def _is_target_type(live_type: str | None, target_type: str) -> bool:
+    if live_type is None:
+        return False
+    normalized = live_type.upper().replace("TYPE()", "")
+    return normalized == target_type.upper()
+
+
+def _apply_cast_column(table: str, params: Mapping[str, Any], dry_run: bool = False) -> str:
+    column = str(params.get("column", "")).strip()
+    target_type = str(params.get("target_type", "")).strip().upper()
+    expression_template = str(params.get("expression", "")).strip()
+    if (
+        not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", column)
+        or not re.fullmatch(r"[A-Z][A-Z0-9_]*(?:\(\d+(?:,\s*\d+)?\))?", target_type)
+        or "{column}" not in expression_template
+    ):
+        logger.warning(f"Skip manual change (invalid cast params): {table}")
+        return "warning"
+
+    temporary = f"{column}__evolution_{target_type.lower()}"
+    quoted_column = f"`{column}`"
+    quoted_temporary = f"`{temporary}`"
+    expression = expression_template.replace("{column}", quoted_column)
+    live_meta = _live_column_meta(table)
+
+    if column in live_meta and _is_target_type(live_meta[column]["type"], target_type):
+        logger.info(
+            f"Skip manual change (already applied) on {table}: "
+            f"CAST COLUMN {column} TO {target_type}"
+        )
+        return "skipped"
+
+    if column not in live_meta:
+        if temporary in live_meta and _is_target_type(
+            live_meta[temporary]["type"], target_type
+        ):
+            action = f"RENAME COLUMN {quoted_temporary} TO {quoted_column}"
+            if dry_run:
+                logger.info(f"[DRY-RUN] Resume manual change on {table}: {action}")
+                return "planned"
+            spark.sql(f"ALTER TABLE {table} {action}")
+            logger.info(f"Resumed manual change on {table}: {action}")
+            return "applied"
+
+        logger.warning(
+            f"Skip manual change (source column missing) on {table}: "
+            f"CAST COLUMN {column} TO {target_type}"
+        )
+        return "warning"
+
+    if temporary in live_meta and not _is_target_type(
+        live_meta[temporary]["type"], target_type
+    ):
+        logger.warning(
+            f"Skip manual change (temporary column has wrong type) on {table}: "
+            f"{temporary}"
+        )
+        return "warning"
+
+    if dry_run:
+        logger.info(
+            f"[DRY-RUN] Manual change on {table}: CAST COLUMN {column} TO {target_type}"
+        )
+        return "planned"
+
+    invalid_query = (
+        f"SELECT COUNT(*) AS invalid_count FROM {table} "
+        f"WHERE {quoted_column} IS NOT NULL AND {expression} IS NULL"
+    )
+    invalid_row = spark.sql(invalid_query).first()
+    invalid_count = int(invalid_row["invalid_count"])
+    if invalid_count:
+        raise ValueError(
+            f"Cannot cast {table}.{column} to {target_type}: "
+            f"{invalid_count} values cannot be converted"
+        )
+
+    if temporary not in live_meta:
+        spark.sql(
+            f"ALTER TABLE {table} ADD COLUMNS ({quoted_temporary} {target_type})"
+        )
+    spark.sql(f"UPDATE {table} SET {quoted_temporary} = {expression}")
+    spark.sql(f"ALTER TABLE {table} DROP COLUMN {quoted_column}")
+    spark.sql(
+        f"ALTER TABLE {table} RENAME COLUMN {quoted_temporary} TO {quoted_column}"
+    )
+    logger.info(f"Applied manual change on {table}: CAST COLUMN {column} TO {target_type}")
+    return "applied"
+
+
+def _apply_drop_table(table: str, dry_run: bool = False) -> str:
+    action = f"DROP TABLE IF EXISTS {table}"
+    if dry_run:
+        logger.info(f"[DRY-RUN] Manual change on {table}: DROP TABLE")
+        return "planned"
+    spark.sql(action)
+    logger.info(f"Applied manual change on {table}: DROP TABLE")
+    return "applied"
+
+
 def _apply_manual_change(change: ManualChange, dry_run: bool = False) -> str:
     table = change["table"]
+    op = change["op"]
+    if op == "drop_table":
+        if not spark.catalog.tableExists(table):
+            logger.info(f"Skip manual change (already applied): {change['id']} ({table})")
+            return "skipped"
+        return _apply_drop_table(table, dry_run=dry_run)
+
     if not spark.catalog.tableExists(table):
         logger.warning(f"Skip manual change (table missing): {change['id']} ({table})")
         return "warning"
 
-    op = change["op"]
     params = change.get("params", {})
 
     if op == "set_tblproperties":
@@ -599,6 +711,8 @@ def _apply_manual_change(change: ManualChange, dry_run: bool = False) -> str:
         return _apply_rename_column(table, params, dry_run=dry_run)
     if op == "drop_column":
         return _apply_drop_column(table, params, dry_run=dry_run)
+    if op == "cast_column":
+        return _apply_cast_column(table, params, dry_run=dry_run)
 
     logger.warning(f"Skip manual change (unsupported op): {change['id']} op={op}")
     return "warning"

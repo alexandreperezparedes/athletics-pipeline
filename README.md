@@ -239,7 +239,8 @@ uv run python -m src.orchestration.ddl --reset      # drop all silver/gold table
 
 Schema evolution uses a strict-safety strategy:
 - auto-mode applies additive `ADD COLUMNS` only
-- rename/property operations are explicit via `MANUAL_CHANGES`
+- rename/property/type-cast operations are explicit via `MANUAL_CHANGES`
+- type casts reject unconvertible values before mutating the table
 
 See the full operational guide: `docs/ddl-evolution-guide.md`.
 
