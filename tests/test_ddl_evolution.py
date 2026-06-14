@@ -1,5 +1,7 @@
 """Tests for DDL evolution runner behavior."""
 
+import pytest
+
 from src.orchestration.ddl import evolution
 
 
@@ -17,16 +19,43 @@ class _FakeTable:
 
 
 class _FakeSpark:
-    def __init__(self, table_columns):
+    def __init__(self, table_columns, invalid_count=0):
         self._table_columns = table_columns
         self.catalog = _FakeCatalog(table_columns.keys())
         self.sql_calls = []
+        self.invalid_count = invalid_count
 
     def table(self, table):
         return _FakeTable(self._table_columns[table])
 
     def sql(self, query):
         self.sql_calls.append(query)
+        return _FakeSqlResult(self.invalid_count)
+
+
+class _FakeSqlResult:
+    def __init__(self, invalid_count):
+        self.invalid_count = invalid_count
+
+    def first(self):
+        return {"invalid_count": self.invalid_count}
+
+
+def test_drop_table_manual_change_is_idempotent(monkeypatch):
+    fake = _FakeSpark({"gold.legacy": ["id"]})
+    monkeypatch.setattr(evolution, "spark", fake)
+
+    result = evolution._apply_manual_change(
+        {
+            "id": "drop_legacy",
+            "table": "gold.legacy",
+            "op": "drop_table",
+            "params": {},
+        }
+    )
+
+    assert result == "applied"
+    assert fake.sql_calls == ["DROP TABLE IF EXISTS gold.legacy"]
 
 
 def test_evolution_dry_run_plans_without_executing(monkeypatch):
@@ -202,7 +231,7 @@ def test_evolution_sets_column_mapping_before_adr_progress_renames(monkeypatch):
     assert "ALTER TABLE silver.adr_progress RENAME COLUMN evolucion1RM TO progression_1rm_text" in fake.sql_calls[1]
     assert "ALTER TABLE silver.adr_progress RENAME COLUMN fecha TO record_date" in fake.sql_calls[2]
     assert "ALTER TABLE silver.adr_progress RENAME COLUMN fila TO record_row" in fake.sql_calls[3]
-    assert stats["manual_applied"] == 4
+    assert stats["manual_applied"] == 5
 
 
 def test_evolution_renames_rfea_athlete_id_without_auto_adding(monkeypatch):
@@ -302,6 +331,188 @@ def test_evolution_drops_duplicate_rfea_athlete_id_source(monkeypatch):
     assert fake.sql_calls[1] == "ALTER TABLE silver.rfea_ranking DROP COLUMN athlete_id"
     assert stats["manual_applied"] == 2
     assert stats["manual_skipped"] == 1
+
+
+def test_sprint_trial_dates_have_guarded_timestamp_casts():
+    casts = {
+        (change["table"], change["params"]["column"]): change["params"]
+        for change in evolution.MANUAL_CHANGES
+        if change["op"] == "cast_column"
+    }
+
+    assert casts[("silver.sprint_trials", "date")]["target_type"] == "TIMESTAMP"
+    assert casts[("gold.sprint_trials", "date")]["target_type"] == "TIMESTAMP"
+
+
+def test_adr_progress_dates_have_guarded_timestamp_casts_after_column_mapping():
+    changes = evolution.MANUAL_CHANGES
+    positions = {change["id"]: index for index, change in enumerate(changes)}
+    casts = {
+        (change["table"], change["params"]["column"]): change["params"]
+        for change in changes
+        if change["op"] == "cast_column"
+        and change["table"] in {"silver.adr_progress", "gold.adr_progress"}
+    }
+
+    assert casts[("silver.adr_progress", "record_date")] == {
+        "column": "record_date",
+        "target_type": "TIMESTAMP",
+        "expression": "try_cast({column} AS TIMESTAMP)",
+    }
+    assert casts[("gold.adr_progress", "record_date")] == casts[
+        ("silver.adr_progress", "record_date")
+    ]
+    assert positions["silver_adr_progress_set_tblproperties_column_mapping_v01"] < positions[
+        "silver_adr_progress_cast_record_date_to_timestamp_v01"
+    ]
+    assert positions["gold_adr_progress_set_tblproperties_column_mapping_v01"] < positions[
+        "gold_adr_progress_cast_record_date_to_timestamp_v01"
+    ]
+
+
+def test_gold_adr_encoder_sessions_migrates_to_exercise_foreign_key():
+    changes = evolution.MANUAL_CHANGES
+    positions = {change["id"]: index for index, change in enumerate(changes)}
+    encoder_changes = [
+        change for change in changes if change["table"] == "gold.adr_encoder_sessions"
+    ]
+
+    assert any(
+        change["op"] == "cast_column"
+        and change["params"]["column"] == "exercise_id"
+        and change["params"]["target_type"] == "INT"
+        for change in encoder_changes
+    )
+    assert any(
+        change["op"] == "drop_column" and change["params"]["column"] == "exercise"
+        for change in encoder_changes
+    )
+    assert positions[
+        "gold_adr_encoder_sessions_set_tblproperties_column_mapping_v01"
+    ] < positions["gold_adr_encoder_sessions_cast_exercise_id_to_int_v01"]
+    assert positions["gold_adr_encoder_sessions_cast_exercise_id_to_int_v01"] < positions[
+        "gold_adr_encoder_sessions_drop_exercise_v01"
+    ]
+
+
+def test_silver_metadata_dates_have_guarded_timestamp_casts_after_column_mapping():
+    expected = {
+        (table, "_updated_at")
+        for table in evolution.SILVER_TIMESTAMP_COLUMNS
+    }
+    expected |= {
+        ("silver.rfea_ranking", "fetched_at"),
+        ("silver.rfea_ranking_state", "last_crawled_at"),
+    }
+
+    changes = evolution.MANUAL_CHANGES
+    for table, column in expected:
+        cast_index = next(
+            index
+            for index, change in enumerate(changes)
+            if change["table"] == table
+            and change["op"] == "cast_column"
+            and change["params"].get("column") == column
+        )
+        mapping_index = next(
+            index
+            for index, change in enumerate(changes)
+            if change["table"] == table
+            and change["op"] == "set_tblproperties"
+            and change["params"].get("properties", {}).get("delta.columnMapping.mode") == "name"
+        )
+
+        assert mapping_index < cast_index
+        assert changes[cast_index]["params"] == {
+            "column": column,
+            "target_type": "TIMESTAMP",
+            "expression": "try_cast({column} AS TIMESTAMP)",
+        }
+
+
+def test_cast_column_rejects_unparseable_values_before_mutating(monkeypatch):
+    fake = _FakeSpark({"silver.sprint_trials": ["date"]}, invalid_count=2)
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(
+        evolution,
+        "_live_column_meta",
+        lambda table: {"date": {"type": "STRING", "nullable": True}},
+    )
+
+    with pytest.raises(ValueError, match="2 values"):
+        evolution._apply_cast_column(
+            "silver.sprint_trials",
+            {
+                "column": "date",
+                "target_type": "TIMESTAMP",
+                "expression": "try_cast({column} AS TIMESTAMP)",
+            },
+        )
+
+    assert len(fake.sql_calls) == 1
+    assert fake.sql_calls[0].startswith("SELECT COUNT(*) AS invalid_count")
+
+
+def test_cast_column_migrates_valid_values_through_temporary_column(monkeypatch):
+    fake = _FakeSpark({"silver.sprint_trials": ["date"]})
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(
+        evolution,
+        "_live_column_meta",
+        lambda table: {"date": {"type": "STRING", "nullable": True}},
+    )
+
+    result = evolution._apply_cast_column(
+        "silver.sprint_trials",
+        {
+            "column": "date",
+            "target_type": "TIMESTAMP",
+            "expression": "try_cast({column} AS TIMESTAMP)",
+        },
+    )
+
+    assert result == "applied"
+    assert fake.sql_calls == [
+        (
+            "SELECT COUNT(*) AS invalid_count FROM silver.sprint_trials "
+            "WHERE `date` IS NOT NULL AND try_cast(`date` AS TIMESTAMP) IS NULL"
+        ),
+        (
+            "ALTER TABLE silver.sprint_trials ADD COLUMNS "
+            "(`date__evolution_timestamp` TIMESTAMP)"
+        ),
+        (
+            "UPDATE silver.sprint_trials SET `date__evolution_timestamp` = "
+            "try_cast(`date` AS TIMESTAMP)"
+        ),
+        "ALTER TABLE silver.sprint_trials DROP COLUMN `date`",
+        (
+            "ALTER TABLE silver.sprint_trials RENAME COLUMN "
+            "`date__evolution_timestamp` TO `date`"
+        ),
+    ]
+
+
+def test_cast_column_skips_when_target_type_is_already_present(monkeypatch):
+    fake = _FakeSpark({"silver.sprint_trials": ["date"]})
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(
+        evolution,
+        "_live_column_meta",
+        lambda table: {"date": {"type": "TIMESTAMP", "nullable": True}},
+    )
+
+    result = evolution._apply_cast_column(
+        "silver.sprint_trials",
+        {
+            "column": "date",
+            "target_type": "TIMESTAMP",
+            "expression": "try_cast({column} AS TIMESTAMP)",
+        },
+    )
+
+    assert result == "skipped"
+    assert fake.sql_calls == []
 
 
 def test_rename_inference_confident_manual_alias_match():

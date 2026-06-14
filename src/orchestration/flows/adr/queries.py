@@ -20,6 +20,8 @@ from ....etl.steps import (
     DropStep,
     ExplodeStep,
     LookupStep,
+    MapDimensionStep,
+    MapTokenStep,
     RenameStep,
     SelectStep,
     SplitArraySpec,
@@ -62,6 +64,13 @@ _JUMPING_COLS = [
     ColumnSpec("exercise", 8, "string"),
     ColumnSpec("exercise_id", 9, "string"),
 ]
+
+ADR_JUMP_TYPE_BY_SESSION_NAME_TOKEN = {
+    "cmj": "CMJ(t)",
+    "rj": "RJ(t)",
+    "ej": "RJ(t)",
+}
+
 
 # ---------------------------------------------------------------------------
 # velocity_profiles  (Firestore: perfiles)
@@ -120,6 +129,11 @@ ADR_STEPS: dict = {
                 attach=["athlete_id"],
                 on_miss="warn",
             ),
+            MapDimensionStep(
+                target="silver.exercise_mappings",
+                source_column="exercise",
+                attach=["exercise_id"],
+            ),
             SelectStep(
                 [
                     "session_id",
@@ -134,7 +148,6 @@ ADR_STEPS: dict = {
                     "one_rm",
                     "power",
                     "load",
-                    "exercise",
                     "fatigue",
                     "pct_1rm",
                     "exercise_id",
@@ -180,6 +193,12 @@ ADR_STEPS: dict = {
                 attach=["athlete_id"],
                 on_miss="warn",
             ),
+            MapTokenStep(
+                source_column="session_name",
+                mappings=ADR_JUMP_TYPE_BY_SESSION_NAME_TOKEN,
+                target_columns=["exercise", "exercise_id"],
+                condition="exercise_id = 'SaltoLibre'",
+            ),
             SelectStep(
                 [
                     "session_id",
@@ -216,6 +235,7 @@ ADR_STEPS: dict = {
                     "fila": "record_row",
                 }
             ),
+            CastStep([CastSpec("record_date", "timestamp")]),
             SplitArrayStep(
                 [
                     SplitArraySpec(

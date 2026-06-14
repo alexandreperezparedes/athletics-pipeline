@@ -19,6 +19,7 @@ from typing import Any, TypedDict
 from loguru import logger
 
 from ...utils.config import config
+from ..flows.exercises.etl import canonical_exercise_id_sql
 from .tables import all_tables
 
 spark = config.get_spark()
@@ -99,6 +100,66 @@ MANUAL_CHANGES: list[ManualChange] = [
         "params": {"old": "fila", "new": "record_row"},
     },
     {
+        "id": "silver_adr_progress_cast_record_date_to_timestamp_v01",
+        "table": "silver.adr_progress",
+        "op": "cast_column",
+        "params": {
+            "column": "record_date",
+            "target_type": "TIMESTAMP",
+            "expression": "try_cast({column} AS TIMESTAMP)",
+        },
+    },
+    {
+        "id": "gold_adr_progress_set_tblproperties_column_mapping_v01",
+        "table": "gold.adr_progress",
+        "op": "set_tblproperties",
+        "params": {
+            "properties": {
+                "delta.columnMapping.mode": "name",
+                "delta.minReaderVersion": "2",
+                "delta.minWriterVersion": "5",
+            }
+        },
+    },
+    {
+        "id": "gold_adr_progress_cast_record_date_to_timestamp_v01",
+        "table": "gold.adr_progress",
+        "op": "cast_column",
+        "params": {
+            "column": "record_date",
+            "target_type": "TIMESTAMP",
+            "expression": "try_cast({column} AS TIMESTAMP)",
+        },
+    },
+    {
+        "id": "gold_adr_encoder_sessions_set_tblproperties_column_mapping_v01",
+        "table": "gold.adr_encoder_sessions",
+        "op": "set_tblproperties",
+        "params": {
+            "properties": {
+                "delta.columnMapping.mode": "name",
+                "delta.minReaderVersion": "2",
+                "delta.minWriterVersion": "5",
+            }
+        },
+    },
+    {
+        "id": "gold_adr_encoder_sessions_cast_exercise_id_to_int_v01",
+        "table": "gold.adr_encoder_sessions",
+        "op": "cast_column",
+        "params": {
+            "column": "exercise_id",
+            "target_type": "INT",
+            "expression": canonical_exercise_id_sql("exercise"),
+        },
+    },
+    {
+        "id": "gold_adr_encoder_sessions_drop_exercise_v01",
+        "table": "gold.adr_encoder_sessions",
+        "op": "drop_column",
+        "params": {"column": "exercise"},
+    },
+    {
         "id": "silver_rfea_ranking_set_tblproperties_column_mapping_v01",
         "table": "silver.rfea_ranking",
         "op": "set_tblproperties",
@@ -123,8 +184,8 @@ MANUAL_CHANGES: list[ManualChange] = [
         "params": {"column": "athlete_id"},
     },
     {
-        "id": "silver_chronojump_jumps_set_tblproperties_column_mapping_v01",
-        "table": "silver.chronojump_jumps",
+        "id": "silver_sprint_trials_set_tblproperties_column_mapping_v01",
+        "table": "silver.sprint_trials",
         "op": "set_tblproperties",
         "params": {
             "properties": {
@@ -135,20 +196,24 @@ MANUAL_CHANGES: list[ManualChange] = [
         },
     },
     {
-        "id": "silver_chronojump_jumps_rename_tv_to_flight_time_v01",
-        "table": "silver.chronojump_jumps",
-        "op": "rename_column",
-        "params": {"old": "tv", "new": "flight_time"},
+        "id": "silver_sprint_trials_cast_date_to_timestamp_v01",
+        "table": "silver.sprint_trials",
+        "op": "cast_column",
+        "params": {
+            "column": "date",
+            "target_type": "TIMESTAMP",
+            "expression": (
+                "coalesce("
+                "try_to_timestamp({column}, 'yyyy/MM/dd HH:mm:ss'), "
+                "try_to_timestamp({column}, 'yyyy/MM/dd'), "
+                "try_cast({column} AS TIMESTAMP)"
+                ")"
+            ),
+        },
     },
     {
-        "id": "silver_chronojump_jumps_rename_tc_to_contact_time_v01",
-        "table": "silver.chronojump_jumps",
-        "op": "rename_column",
-        "params": {"old": "tc", "new": "contact_time"},
-    },
-    {
-        "id": "silver_chronojump_reactive_jumps_set_tblproperties_column_mapping_v01",
-        "table": "silver.chronojump_reactive_jumps",
+        "id": "gold_sprint_trials_set_tblproperties_column_mapping_v01",
+        "table": "gold.sprint_trials",
         "op": "set_tblproperties",
         "params": {
             "properties": {
@@ -159,88 +224,20 @@ MANUAL_CHANGES: list[ManualChange] = [
         },
     },
     {
-        "id": "silver_chronojump_reactive_jumps_rename_tv_max_to_max_flight_time_v01",
-        "table": "silver.chronojump_reactive_jumps",
-        "op": "rename_column",
-        "params": {"old": "tv_max", "new": "max_flight_time"},
-    },
-    {
-        "id": "silver_chronojump_reactive_jumps_rename_tc_max_to_max_contact_time_v01",
-        "table": "silver.chronojump_reactive_jumps",
-        "op": "rename_column",
-        "params": {"old": "tc_max", "new": "max_contact_time"},
-    },
-    {
-        "id": "silver_chronojump_reactive_jumps_rename_tv_avg_to_avg_flight_time_v01",
-        "table": "silver.chronojump_reactive_jumps",
-        "op": "rename_column",
-        "params": {"old": "tv_avg", "new": "avg_flight_time"},
-    },
-    {
-        "id": "silver_chronojump_reactive_jumps_rename_tc_avg_to_avg_contact_time_v01",
-        "table": "silver.chronojump_reactive_jumps",
-        "op": "rename_column",
-        "params": {"old": "tc_avg", "new": "avg_contact_time"},
-    },
-    {
-        "id": "silver_chronojump_reactive_jumps_rename_tv_string_to_flight_times_v01",
-        "table": "silver.chronojump_reactive_jumps",
-        "op": "rename_column",
-        "params": {"old": "tv_string", "new": "flight_times"},
-    },
-    {
-        "id": "silver_chronojump_reactive_jumps_rename_tc_string_to_contact_times_v01",
-        "table": "silver.chronojump_reactive_jumps",
-        "op": "rename_column",
-        "params": {"old": "tc_string", "new": "contact_times"},
-    },
-    {
-        "id": "gold_chronojump_jump_results_set_tblproperties_column_mapping_v01",
-        "table": "gold.chronojump_jump_results",
-        "op": "set_tblproperties",
+        "id": "gold_sprint_trials_cast_date_to_timestamp_v01",
+        "table": "gold.sprint_trials",
+        "op": "cast_column",
         "params": {
-            "properties": {
-                "delta.columnMapping.mode": "name",
-                "delta.minReaderVersion": "2",
-                "delta.minWriterVersion": "5",
-            }
+            "column": "date",
+            "target_type": "TIMESTAMP",
+            "expression": (
+                "coalesce("
+                "try_to_timestamp({column}, 'yyyy/MM/dd HH:mm:ss'), "
+                "try_to_timestamp({column}, 'yyyy/MM/dd'), "
+                "try_cast({column} AS TIMESTAMP)"
+                ")"
+            ),
         },
-    },
-    {
-        "id": "gold_chronojump_jump_results_rename_tv_to_flight_time_v01",
-        "table": "gold.chronojump_jump_results",
-        "op": "rename_column",
-        "params": {"old": "tv", "new": "flight_time"},
-    },
-    {
-        "id": "gold_chronojump_jump_results_rename_tc_to_contact_time_v01",
-        "table": "gold.chronojump_jump_results",
-        "op": "rename_column",
-        "params": {"old": "tc", "new": "contact_time"},
-    },
-    {
-        "id": "gold_chronojump_jump_results_rename_tv_max_to_max_flight_time_v01",
-        "table": "gold.chronojump_jump_results",
-        "op": "rename_column",
-        "params": {"old": "tv_max", "new": "max_flight_time"},
-    },
-    {
-        "id": "gold_chronojump_jump_results_rename_tc_max_to_max_contact_time_v01",
-        "table": "gold.chronojump_jump_results",
-        "op": "rename_column",
-        "params": {"old": "tc_max", "new": "max_contact_time"},
-    },
-    {
-        "id": "gold_chronojump_jump_results_rename_tv_avg_to_avg_flight_time_v01",
-        "table": "gold.chronojump_jump_results",
-        "op": "rename_column",
-        "params": {"old": "tv_avg", "new": "avg_flight_time"},
-    },
-    {
-        "id": "gold_chronojump_jump_results_rename_tc_avg_to_avg_contact_time_v01",
-        "table": "gold.chronojump_jump_results",
-        "op": "rename_column",
-        "params": {"old": "tc_avg", "new": "avg_contact_time"},
     },
 ]
 

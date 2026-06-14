@@ -1,4 +1,5 @@
 """Tests for the tables.py DDL registry."""
+import re
 
 from src.orchestration.ddl.tables import SILVER_TABLES, GOLD_TABLES, all_tables
 from src.utils.config import config
@@ -33,10 +34,47 @@ def test_silver_tables_no_ingest_timestamp():
         assert "_ingest_timestamp" not in ddl, f"{full_name} still has _ingest_timestamp"
 
 
+def test_sprint_trials_date_is_timestamp_in_silver_and_gold():
+    assert "date           TIMESTAMP" in SILVER_TABLES["silver.sprint_trials"]
+    assert "date                          TIMESTAMP" in GOLD_TABLES["gold.sprint_trials"]
+
+
+def test_adr_progress_record_date_is_timestamp_in_silver_and_gold():
+    assert "record_date     TIMESTAMP" in SILVER_TABLES["silver.adr_progress"]
+    assert "record_date        TIMESTAMP" in GOLD_TABLES["gold.adr_progress"]
+
+
 def test_gold_tables_no_pipeline_meta():
     for full_name, ddl in GOLD_TABLES.items():
         assert "_updated_at" not in ddl, f"{full_name} has stale _updated_at"
         assert "_ingest_timestamp" not in ddl, f"{full_name} has _ingest_timestamp"
+
+
+def test_gold_exercises_uses_generic_numeric_identifier():
+    ddl = GOLD_TABLES["gold.exercises"]
+
+    assert "exercise_id  INT" in ddl
+    assert "name         STRING" in ddl
+    assert "device_type  STRING" in ddl
+    assert "description  STRING" in ddl
+    assert "source_exercise_id" not in ddl
+    assert "_doc_id" not in ddl
+
+
+def test_exercise_mapping_is_internal_silver_table():
+    ddl = SILVER_TABLES["silver.exercise_mappings"]
+
+    assert "accepted_value STRING" in ddl
+    assert "is_default     BOOLEAN" in ddl
+    assert "exercise_id    INT" in ddl
+    assert "gold.exercise_mappings" not in GOLD_TABLES
+
+
+def test_gold_adr_encoder_sessions_only_keeps_exercise_foreign_key():
+    ddl = GOLD_TABLES["gold.adr_encoder_sessions"]
+
+    assert "exercise_id    INT" in ddl
+    assert not re.search(r"^\s*exercise\s+STRING", ddl, re.M)
 
 
 def test_all_tables_bootstrap(tmp_path):

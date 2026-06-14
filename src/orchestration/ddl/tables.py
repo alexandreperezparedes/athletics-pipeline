@@ -29,7 +29,7 @@ SILVER_TABLES: dict[str, str] = {
         _updated_at      TIMESTAMP NOT NULL
     """,
     "silver.sprint_trials": """
-        date           STRING,
+        date           TIMESTAMP,
         split_time     DOUBLE,
         finish_time    DOUBLE,
         athlete_name   STRING,
@@ -83,7 +83,7 @@ SILVER_TABLES: dict[str, str] = {
         previous_1rm    DOUBLE,
         progression_1rm ARRAY<DOUBLE>,
         progression_1rm_text STRING,
-        record_date     STRING,
+        record_date     TIMESTAMP,
         record_row      STRING,
         _updated_at     TIMESTAMP NOT NULL
     """,
@@ -165,6 +165,12 @@ SILVER_TABLES: dict[str, str] = {
         description      STRING,
         _updated_at      TIMESTAMP NOT NULL
     """,
+    "silver.exercise_mappings": """
+        accepted_value STRING,
+        is_default     BOOLEAN,
+        exercise_id    INT,
+        _updated_at    TIMESTAMP NOT NULL
+    """,
     "silver.chronojump_person_sessions": """
         source_person_session_id INT,
         source_person_id         INT,
@@ -244,7 +250,7 @@ GOLD_TABLES: dict[str, str] = {
         profile       STRING
     """,
     "gold.sprint_trials": """
-        date                          STRING,
+        date                          TIMESTAMP,
         split_time                    DOUBLE,
         finish_time                   DOUBLE,
         test_name                     STRING,
@@ -279,10 +285,9 @@ GOLD_TABLES: dict[str, str] = {
         one_rm         DOUBLE,
         power          DOUBLE,
         load           DOUBLE,
-        exercise       STRING,
         fatigue        DOUBLE,
         pct_1rm        DOUBLE,
-        exercise_id    STRING,
+        exercise_id    INT,
         athlete_id     INT
     """,
     "gold.adr_jumping_sessions": """
@@ -307,7 +312,7 @@ GOLD_TABLES: dict[str, str] = {
         previous_1rm       DOUBLE,
         progression_1rm    ARRAY<DOUBLE>,
         progression_1rm_text STRING,
-        record_date        STRING,
+        record_date        TIMESTAMP,
         record_row         STRING,
         improvement        DOUBLE,
         progression_points INT,
@@ -332,6 +337,12 @@ GOLD_TABLES: dict[str, str] = {
         profile_quality STRING,
         est_1rm_kg      DOUBLE,
         athlete_id      INT
+    """,
+    "gold.exercises": """
+        exercise_id  INT,
+        name         STRING,
+        device_type  STRING,
+        description  STRING
     """,
     "gold.rfea_ranking": """
         athlete_id        INT,

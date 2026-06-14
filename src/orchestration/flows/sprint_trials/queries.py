@@ -12,6 +12,7 @@ SPRINT_TRIALS_STEPS: dict = {
         "silver": [
             RenameStep({"Date": "date", "Split": "split_time", "Finish": "finish_time"}),
             CastStep([
+                CastSpec("date",        "timestamp"),
                 CastSpec("split_time",  "double"),
                 CastSpec("finish_time", "double"),
             ]),
