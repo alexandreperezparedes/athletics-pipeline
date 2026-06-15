@@ -24,6 +24,7 @@ def test_prefect_yaml_has_expected_flow_deployments():
         "src.orchestration.prefect_deployments:exercises",
         "src.orchestration.prefect_deployments:jump_results",
         "src.orchestration.prefect_deployments:export_sync",
+        "src.orchestration.prefect_deployments:schema_evolution",
     }
 
 
@@ -125,3 +126,15 @@ def test_chronojump_deployments_use_single_editable_incremental_default():
         if deployment["entrypoint"].endswith(":chronojump_jumps")
     )
     assert chronojump_jumps["parameters"]["mode"] == "incremental"
+
+
+def test_schema_evolution_deployment_is_manual_and_defaults_to_dry_run():
+    data = _prefect_yaml()
+    schema_evolution = next(
+        deployment
+        for deployment in data["deployments"]
+        if deployment["entrypoint"].endswith(":schema_evolution")
+    )
+
+    assert schema_evolution["parameters"] == {"dry_run": True}
+    assert "schedules" not in schema_evolution

@@ -21,6 +21,7 @@ def test_deployment_entrypoints_load_as_prefect_flows():
         "src.orchestration.prefect_deployments:jump_results": "jump-results",
         "src.orchestration.prefect_deployments:exercises": "exercises",
         "src.orchestration.prefect_deployments:export_sync": "export-sync",
+        "src.orchestration.prefect_deployments:schema_evolution": "schema-evolution",
     }
 
     for entrypoint, name in expected_names.items():
