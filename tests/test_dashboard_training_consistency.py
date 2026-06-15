@@ -74,3 +74,11 @@ def test_recent_sessions_shows_latest_ten_records():
     assert "// Recent sessions (last 10 across all tables for this athlete)" in COACH_SOURCE
     assert ".slice(0, 10);" in COACH_SOURCE
     assert "Last 10 records across all tables" in COACH_SOURCE
+
+
+def test_consistency_and_test_comparison_stack_on_narrow_screens():
+    assert 'className="training-comparison-grid"' in COACH_SOURCE
+    assert 'className="test-comparison-columns"' in COACH_SOURCE
+    assert "@container app-view (max-width: 900px)" in DASHBOARD_HTML
+    assert ".training-comparison-grid { grid-template-columns: 1fr !important; }" in DASHBOARD_HTML
+    assert "@container app-view (max-width: 600px)" in DASHBOARD_HTML

@@ -3,18 +3,18 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Athletics — gold tables</title>
+  <title>Athletics - gold tables</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css" />
   <style>
-    html, body { margin: 0; padding: 0; height: 100%; background: #f7f6f3; }
+    html, body { margin: 0; padding: 0; height: 100%; background: #f7f6f3; overflow-x: hidden; }
     * { box-sizing: border-box; }
     body {
       font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
       -webkit-font-smoothing: antialiased;
     }
-    /* Theming variables — overridden per artboard via [data-theme] / [data-density] / inline accent */
     :root {
       --font: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
       --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
@@ -39,7 +39,249 @@
     }
     [data-density="compact"] { font-size: 13px; }
     [data-density="regular"] { font-size: 14px; }
-    [data-density="comfy"]   { font-size: 15px; }
+    [data-density="comfy"] { font-size: 15px; }
+    .chart-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in srgb, var(--fg) 18%, transparent) transparent;
+    }
+    .chart-scroll::-webkit-scrollbar {
+      height: 8px;
+    }
+    .chart-scroll::-webkit-scrollbar-track {
+      background: transparent;
+      margin: 0 12px;
+    }
+    .chart-scroll::-webkit-scrollbar-thumb {
+      background: color-mix(in srgb, var(--fg) 16%, transparent);
+      border-radius: 999px;
+      border: 2px solid var(--bg);
+    }
+    .chart-scroll::-webkit-scrollbar-thumb:hover {
+      background: color-mix(in srgb, var(--fg) 26%, transparent);
+    }
+    .explorer-date-input {
+      position: relative;
+      width: 100%;
+    }
+    .explorer-date-input .flatpickr-wrapper {
+      position: relative;
+      width: 100%;
+    }
+    .explorer-date-input .flatpickr-wrapper::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      right: 8px;
+      width: 12px;
+      height: 12px;
+      pointer-events: none;
+      transform: translateY(-50%);
+      opacity: 0.65;
+      background: currentColor;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='black' d='M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V2Zm12 8H5v9h14v-9ZM7 6H5v2h14V6h-2v1h-2V6H9v1H7V6Z'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+    .explorer-date-input .explorer-date-field {
+      padding-right: 28px !important;
+    }
+    .explorer-date-input .flatpickr-calendar {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 32px rgba(0,0,0,0.34);
+      color: var(--fg);
+      font-family: var(--font);
+      font-size: 11px;
+    }
+    .explorer-date-input .flatpickr-calendar::before,
+    .explorer-date-input .flatpickr-calendar::after {
+      display: none;
+    }
+    .explorer-date-input .flatpickr-months,
+    .explorer-date-input .flatpickr-month,
+    .explorer-date-input .flatpickr-weekdays,
+    .explorer-date-input span.flatpickr-weekday {
+      background: var(--bg);
+      color: var(--fg);
+      fill: var(--fg);
+    }
+    .explorer-date-input .flatpickr-current-month,
+    .explorer-date-input .flatpickr-current-month input.cur-year,
+    .explorer-date-input .flatpickr-current-month .flatpickr-monthDropdown-months {
+      color: var(--fg);
+      font-size: 12px;
+    }
+    .explorer-date-input .flatpickr-current-month {
+      left: 32px;
+      width: calc(100% - 64px);
+      padding: 7px 2px 0;
+    }
+    .explorer-date-input .flatpickr-current-month .flatpickr-monthDropdown-months,
+    .explorer-date-input .flatpickr-current-month .flatpickr-monthDropdown-months option {
+      background: var(--bg);
+    }
+    .explorer-date-input .flatpickr-current-month .numInputWrapper {
+      width: 52px;
+    }
+    .explorer-date-input .flatpickr-current-month input.cur-year {
+      padding: 0 14px 0 4px;
+    }
+    .explorer-date-input .flatpickr-current-month .numInputWrapper span {
+      width: 12px;
+      border: 0;
+      opacity: 0.65;
+    }
+    .explorer-date-input .flatpickr-current-month .numInputWrapper span:hover {
+      background: var(--bg-soft);
+      opacity: 1;
+    }
+    .explorer-date-input .flatpickr-current-month .numInputWrapper span.arrowUp::after {
+      border-bottom-color: var(--fg);
+    }
+    .explorer-date-input .flatpickr-current-month .numInputWrapper span.arrowDown::after {
+      border-top-color: var(--fg);
+    }
+    .explorer-date-input .flatpickr-prev-month,
+    .explorer-date-input .flatpickr-next-month {
+      width: 32px;
+      padding: 10px;
+      color: var(--muted);
+      fill: var(--muted);
+    }
+    .explorer-date-input .flatpickr-prev-month:hover svg,
+    .explorer-date-input .flatpickr-next-month:hover svg {
+      fill: var(--flatpickr-accent);
+    }
+    .explorer-date-input .flatpickr-day {
+      border-radius: 4px;
+      color: var(--fg);
+    }
+    .explorer-date-input .flatpickr-day.prevMonthDay,
+    .explorer-date-input .flatpickr-day.nextMonthDay {
+      color: var(--muted);
+      opacity: 0.55;
+    }
+    .explorer-date-input .flatpickr-day:hover,
+    .explorer-date-input .flatpickr-day:focus {
+      background: var(--bg-soft);
+      border-color: var(--border);
+    }
+    .explorer-date-input .flatpickr-day.selected,
+    .explorer-date-input .flatpickr-day.startRange,
+    .explorer-date-input .flatpickr-day.endRange {
+      background: var(--flatpickr-accent);
+      border-color: var(--flatpickr-accent);
+      color: #fff;
+    }
+    .explorer-date-input .flatpickr-day.inRange {
+      background: color-mix(in srgb, var(--flatpickr-accent) 18%, var(--bg));
+      border-color: transparent;
+      box-shadow: -5px 0 0 color-mix(in srgb, var(--flatpickr-accent) 18%, var(--bg)), 5px 0 0 color-mix(in srgb, var(--flatpickr-accent) 18%, var(--bg));
+    }
+    .app-view {
+      height: 100%;
+      min-width: 0;
+      container-name: app-view;
+      container-type: inline-size;
+    }
+    .coach-dashboard, .coach-scroll, .coach-inner {
+      width: 100%;
+      min-width: 0;
+    }
+    .explorer-portrait-gate {
+      display: none;
+      flex: 1;
+      padding: 32px;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 10px;
+      text-align: center;
+      color: var(--fg);
+    }
+    .explorer-portrait-gate span {
+      max-width: 300px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+    .portrait-landscape-label {
+      color: var(--good);
+      font-family: var(--mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      line-height: 1;
+      padding: 5px 7px;
+      border: 1px solid var(--good);
+      border-radius: 4px;
+    }
+    @container app-view (max-width: 900px) {
+      .coach-inner { max-width: none !important; padding: 12px !important; }
+      .coach-header { flex-wrap: wrap; padding: 10px 12px !important; }
+      .trend-toolbar { flex-wrap: wrap; align-items: stretch !important; padding: 10px 12px !important; }
+      .trend-toolbar > div:first-child { flex-basis: 100%; }
+      .trend-layout { grid-template-columns: 1fr !important; }
+      .trend-stats {
+        display: grid !important;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        border-right: none !important;
+        border-bottom: 1px solid var(--border);
+        padding: 12px !important;
+        gap: 10px !important;
+      }
+      .training-comparison-grid { grid-template-columns: 1fr !important; }
+      .recent-sessions { overflow: auto; }
+      .data-quality-row { grid-template-columns: 130px 150px minmax(80px, 1fr) 48px !important; }
+      .explorer-header { flex-wrap: wrap; }
+    }
+    @container app-view (max-width: 600px) {
+      .headline-grid {
+        width: 100%;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      }
+      .headline-tile { min-width: 0; overflow: hidden; }
+      .headline-tile svg { max-width: 45%; }
+      .data-quality-row {
+        grid-template-columns: minmax(0, 1fr) auto !important;
+        gap: 4px 10px !important;
+        padding: 7px 0;
+        border-top: 1px solid var(--border);
+      }
+      .data-quality-row:first-child { border-top: none; padding-top: 0; }
+      .data-quality-source { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+      .data-quality-metric { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
+      .data-quality-bar { grid-column: 1 / -1; }
+      .data-quality-value { grid-column: 2; grid-row: 1; }
+      .explorer-dashboard { flex-direction: column; }
+      .explorer-sidebar {
+        width: 100% !important;
+        max-height: 164px;
+        border-right: none !important;
+        border-bottom: 1px solid var(--border);
+      }
+      .explorer-sidebar > div:nth-child(2) {
+        flex-direction: row !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+      }
+      .explorer-sidebar > div:nth-child(2) button { min-width: 180px; }
+      .explorer-sidebar > div:last-child { display: none; }
+      .explorer-main { min-height: 0; }
+      .explorer-header { align-items: stretch !important; padding: 10px !important; }
+      .explorer-header > div:first-child { width: 100%; overflow: hidden; text-overflow: ellipsis; }
+      .explorer-filter-bar { padding: 8px 10px !important; }
+      .test-comparison-columns {
+        grid-template-columns: minmax(72px, 1fr) minmax(48px, 1.2fr) 82px 46px !important;
+        gap: 5px !important;
+      }
+    }
+    @media (max-width: 600px) and (orientation: portrait) {
+      .app-nav { padding: 0 8px !important; gap: 6px !important; }
+      .app-nav > div:first-child, .app-nav-meta, .app-nav > div:nth-child(3) { display: none; }
+      .app-nav > div:last-child { width: 100%; }
+      .app-nav button { flex: 1; min-width: 0 !important; padding: 7px 9px !important; }
+      .explorer-portrait-gate { display: flex; }
+      .explorer-content { display: none !important; }
+    }
   </style>
 </head>
 <body>
@@ -48,8 +290,8 @@
   <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
   <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
   <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js"></script>
 
-  <script type="text/babel" src="design-canvas.jsx"></script>
   <script type="text/babel" src="tweaks-panel.jsx"></script>
   <script type="text/babel" src="lib.jsx"></script>
   <script type="text/babel" src="coach.jsx"></script>
@@ -59,48 +301,78 @@
     const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
       "theme": "dark",
       "density": "compact",
-      "accent": "#8b5cf6",
-      "showCanvas": false
+      "accent": "#8b5cf6"
     }/*EDITMODE-END*/;
 
-    function Themed({ accent, theme, density, children, width, height }) {
+    function Themed({ theme, density, children, width, height }) {
       return (
         <div data-theme={theme} data-density={density}
-             style={{ width, height, overflow: 'hidden', background: 'var(--bg)' }}>
+             style={{ width, height, overflow: 'hidden', background: 'var(--bg)', display: 'flex', flexDirection: 'column' }}>
           {children}
         </div>
       );
     }
 
+    function ViewSwitcher({ view, onChange, accent }) {
+      const optionStyle = (name) => ({
+        border: '1px solid',
+        borderColor: view === name ? accent : 'var(--border)',
+        background: view === name ? 'var(--bg-soft)' : 'transparent',
+        color: view === name ? 'var(--fg)' : 'var(--muted)',
+        font: 'inherit',
+        fontSize: 12,
+        fontWeight: 600,
+        padding: '7px 14px',
+        cursor: 'pointer',
+        minWidth: 92,
+        position: 'relative',
+        zIndex: view === name ? 1 : 0,
+      });
+
+      return (
+        <nav className="app-nav" style={{
+          height: 48,
+          flexShrink: 0,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 10,
+          padding: '0 18px',
+          borderBottom: '1px solid var(--border)',
+          background: 'var(--bg)',
+          color: 'var(--fg)',
+          fontFamily: 'var(--font)',
+        }}>
+          <div style={{ fontSize: 13, fontWeight: 700, letterSpacing: '-0.01em' }}>Athletics Platform</div>
+          <div className="app-nav-meta" style={{ fontSize: 11, color: 'var(--muted)', fontFamily: 'var(--mono)' }}>gold tables</div>
+          <div style={{ flex: 1 }} />
+          <div style={{ display: 'flex', borderRadius: 8, overflow: 'hidden' }}>
+            <button onClick={() => onChange('coach')} style={{ ...optionStyle('coach'), borderTopRightRadius: 0, borderBottomRightRadius: 0 }}>
+              Coach
+            </button>
+            <button onClick={() => onChange('explorer')} style={{ ...optionStyle('explorer'), marginLeft: -1, borderTopLeftRadius: 0, borderBottomLeftRadius: 0 }}>
+              Explorer
+            </button>
+          </div>
+        </nav>
+      );
+    }
+
     function App() {
       const [t, setTweak] = useTweaks(TWEAK_DEFAULTS);
+      const [view, setView] = React.useState('coach');
 
       return (
         <DataProvider>
-          {t.showCanvas ? (
-            <DesignCanvas>
-              <DCSection id="views" title="Athletics — gold tables"
-                subtitle="Two ways to look at your pipeline output. Click an artboard to focus, drag to reorder.">
-                <DCArtboard id="coach" label="A · Coach Dashboard — athlete-centric trends" width={1180} height={780}>
-                  <Themed theme={t.theme} density={t.density} width={1180} height={780}>
-                    <CoachDashboard accent={t.accent} density={t.density} />
-                  </Themed>
-                </DCArtboard>
-                <DCArtboard id="explorer" label="B · Data Explorer — pivot, filter, sort" width={1180} height={780}>
-                  <Themed theme={t.theme} density={t.density} width={1180} height={780}>
-                    <DataExplorer accent={t.accent} density={t.density} />
-                  </Themed>
-                </DCArtboard>
-                <DCPostIt top={-12} right={60} rotate={2.5} width={210}>
-                  Mock data · matches your gold schemas. Drop your own JSON in <code style={{fontFamily:'monospace'}}>data/</code> to wire it up.
-                </DCPostIt>
-              </DCSection>
-            </DesignCanvas>
-          ) : (
-            <Themed theme={t.theme} density={t.density} width="100vw" height="100vh">
-              <CoachDashboard accent={t.accent} density={t.density} />
-            </Themed>
-          )}
+          <Themed theme={t.theme} density={t.density} width="100vw" height="100vh">
+            <ViewSwitcher view={view} onChange={setView} accent={t.accent} />
+            <div className="app-view" style={{ flex: 1, minHeight: 0 }}>
+              {view === 'coach' ? (
+                <CoachDashboard accent={t.accent} density={t.density} />
+              ) : (
+                <DataExplorer accent={t.accent} density={t.density} />
+              )}
+            </div>
+          </Themed>
 
           <TweaksPanel title="Tweaks">
             <TweakSection label="Theme" />
@@ -112,10 +384,6 @@
               onChange={(v) => setTweak('density', v)} />
             <TweakColor label="Accent" value={t.accent}
               onChange={(v) => setTweak('accent', v)} />
-            <TweakSection label="Layout" />
-            <TweakToggle label="Show canvas (both views)"
-              value={t.showCanvas}
-              onChange={(v) => setTweak('showCanvas', v)} />
             <TweakSection label="Accent presets" />
             <div style={{ display: 'flex', gap: 6 }}>
               {['#10b981','#3b82f6','#f59e0b','#ef4444','#8b5cf6','#0ea5e9','#18181b'].map((c) => (
