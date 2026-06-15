@@ -40,6 +40,7 @@ from ....utils.config import config
 
 
 BRONZE_BATCH_SIZE = 5000
+TABLES_TO_NOT_PROMOTE = {"jumping_sessions"}
 
 
 def _entity_dir(collection: str) -> str:
@@ -179,7 +180,7 @@ class AdrFlow(BaseFlow):
             if "silver" in _layers:
                 silver_df = self.task_silver(collection, date)
 
-            if "gold" in _layers:
+            if "gold" in _layers and collection not in TABLES_TO_NOT_PROMOTE:
                 source = config.get_spark().table(f"silver.adr_{collection}")
                 gold_df = self.task_gold(source, collection)
 

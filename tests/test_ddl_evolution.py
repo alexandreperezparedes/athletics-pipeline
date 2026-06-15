@@ -58,6 +58,16 @@ def test_drop_table_manual_change_is_idempotent(monkeypatch):
     assert fake.sql_calls == ["DROP TABLE IF EXISTS gold.legacy"]
 
 
+def test_retired_adr_jump_table_has_drop_migration():
+    dropped = {
+        change["table"]
+        for change in evolution.MANUAL_CHANGES
+        if change["op"] == "drop_table"
+    }
+
+    assert "gold.adr_jumping_sessions" in dropped
+
+
 def test_evolution_dry_run_plans_without_executing(monkeypatch):
     fake = _FakeSpark({"silver.sample": ["col_a"], "bronze.raw_ingestion_log": ["row_count"]})
 

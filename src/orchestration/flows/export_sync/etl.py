@@ -21,7 +21,7 @@ from loguru import logger
 from ...core.base_flow import BaseFlow, EXPORT_FILENAMES
 from ..adr.etl import AdrFlow
 from ..athletes.etl import AthletesFlow
-from ..chronojump.etl import ChronojumpFlow
+from ..jumps.etl import JumpsFlow
 from ..rfea_ranking.etl import RfeaRankingFlow
 from ..sprint_trials.etl import SprintTrialsFlow
 from ....utils.config import config
@@ -34,12 +34,8 @@ SYNC_MAPPING = {
     ("adr/encoder_sessions", EXPORT_FILENAMES["encoder_sessions"]): EXPORT_FILENAMES[
         "encoder_sessions"
     ],
-    ("adr/jumping_sessions", EXPORT_FILENAMES["jumping_sessions"]): EXPORT_FILENAMES[
-        "jumping_sessions"
-    ],
-    ("chronojump_jump_results", EXPORT_FILENAMES["chronojump_jump_results"]): EXPORT_FILENAMES[
-        "chronojump_jump_results"
-    ],
+    ("jump_results", EXPORT_FILENAMES["jump_results"]): EXPORT_FILENAMES["jump_results"],
+    ("jump_types", EXPORT_FILENAMES["jump_types"]): EXPORT_FILENAMES["jump_types"],
     ("rfea_ranking", EXPORT_FILENAMES["rfea_ranking"]): EXPORT_FILENAMES["rfea_ranking"],
 }
 
@@ -83,11 +79,13 @@ class ExportSyncFlow(BaseFlow):
 
         AthletesFlow().run(**common_kwargs)
         SprintTrialsFlow().run(**common_kwargs)
-        AdrFlow().run(
-            collections=["encoder_sessions", "jumping_sessions"],
-            **common_kwargs,
+        AdrFlow().run(collections=["encoder_sessions"], **common_kwargs)
+        JumpsFlow().run(
+            export=True,
+            export_profile=profile,
+            emit_metrics=False,
+            dependencies=False,
         )
-        ChronojumpFlow().run(**common_kwargs)
         RfeaRankingFlow().run(**common_kwargs)
 
     def _sync_exports(self, profile: str) -> Dict[str, str]:

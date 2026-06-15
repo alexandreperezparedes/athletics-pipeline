@@ -52,6 +52,12 @@ class ColumnMeta(TypedDict):
 
 MANUAL_CHANGES: list[ManualChange] = [
     {
+        "id": "gold_adr_jumping_sessions_drop_table_v01",
+        "table": "gold.adr_jumping_sessions",
+        "op": "drop_table",
+        "params": {},
+    },
+    {
         "id": "bronze_raw_ingestion_log_set_tblproperties_column_mapping_v01",
         "table": "bronze.raw_ingestion_log",
         "op": "set_tblproperties",

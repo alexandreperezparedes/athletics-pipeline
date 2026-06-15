@@ -348,6 +348,57 @@ class NormalizeStep(Step):
         return df.withColumn(self._alias, _normalize_column(sf.col(self._source)))
 
 
+class GenerateIdStep(Step):
+    """Generate a deterministic MD5 identifier from normalized source columns."""
+
+    def __init__(self, sources: List[str], alias: str) -> None:
+        self._sources = sources
+        self._alias = alias
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        missing = set(self._sources) - set(df.columns)
+        if missing:
+            raise ValueError(f"GenerateIdStep: source columns missing: {sorted(missing)}")
+
+        normalized = [
+            sf.coalesce(sf.lower(sf.trim(sf.col(source).cast("string"))), sf.lit(""))
+            for source in self._sources
+        ]
+        return df.withColumn(self._alias, sf.md5(sf.concat_ws("|", *normalized)))
+
+
+class AlignSchemaStep(Step):
+    """Cast existing columns, fill missing columns with nulls, and order output."""
+
+    def __init__(self, schema: List[tuple[str, str]]) -> None:
+        self._schema = schema
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        return df.select(
+            *[
+                (
+                    sf.col(column).cast(value_type)
+                    if column in df.columns
+                    else sf.lit(None).cast(value_type)
+                ).alias(column)
+                for column, value_type in self._schema
+            ]
+        )
+
+
+class EnsureColumnsStep(Step):
+    """Add missing typed null columns without changing existing columns."""
+
+    def __init__(self, schema: List[tuple[str, str]]) -> None:
+        self._schema = schema
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        for column, value_type in self._schema:
+            if column not in df.columns:
+                df = df.withColumn(column, sf.lit(None).cast(value_type))
+        return df
+
+
 class MapDimensionStep(Step):
     """Attach dimension columns through an exploded accepted-value mapping.
 

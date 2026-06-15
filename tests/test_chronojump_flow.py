@@ -293,7 +293,7 @@ def test_silver_jumps_parses_chronojump_datetime(monkeypatch):
                 "description": "jump",
                 "angle": 90.0,
                 "simulated": 0,
-                "datetime": "2023-11-19_13-02-13",
+                "datetime": "2026-01-02_10-30-00",
             }
         ]
     )
@@ -301,10 +301,81 @@ def test_silver_jumps_parses_chronojump_datetime(monkeypatch):
 
     row = ChronojumpFlow()._silver_jumps("2026-05-28T00:00:00").collect()[0]
 
-    assert str(row["test_datetime"]) == "2023-11-19 13:02:13"
+    assert str(row["test_datetime"]) == "2026-01-02 10:30:00"
 
 
-def test_gold_builds_jump_results_from_existing_silver_tables(monkeypatch):
+def test_silver_jumps_excludes_simulated_records(monkeypatch):
+    try:
+        spark = config.get_spark()
+    except Exception as exc:
+        pytest.skip(f"Spark is unavailable in this environment: {exc}")
+
+    source = spark.createDataFrame(
+        [
+            {
+                "uniqueID": source_id,
+                "personID": 7,
+                "sessionID": 3,
+                "type": "CMJ",
+                "tv": 0.5,
+                "tc": 0.2,
+                "fall": 0.0,
+                "weight": 0.0,
+                "description": "jump",
+                "angle": 90.0,
+                "simulated": simulated,
+                "datetime": "2026-01-02_10-30-00",
+            }
+            for source_id, simulated in [(1, 0), (2, 1)]
+        ]
+    )
+    monkeypatch.setattr(ChronojumpFlow, "_current_rows", lambda self, table: source)
+
+    rows = ChronojumpFlow()._silver_jumps("2026-05-28T00:00:00").collect()
+
+    assert [row["source_jump_id"] for row in rows] == [1]
+
+
+def test_silver_reactive_jumps_excludes_simulated_records(monkeypatch):
+    try:
+        spark = config.get_spark()
+    except Exception as exc:
+        pytest.skip(f"Spark is unavailable in this environment: {exc}")
+
+    source = spark.createDataFrame(
+        [
+            {
+                "uniqueID": source_id,
+                "personID": 7,
+                "sessionID": 3,
+                "type": "RJ(j)",
+                "tvMax": 0.6,
+                "tcMax": 0.3,
+                "fall": 0.0,
+                "weight": 0.0,
+                "description": "reactive jump",
+                "tvAvg": 0.55,
+                "tcAvg": 0.25,
+                "tvString": "0.5=0.6",
+                "tcString": "0.2=0.3",
+                "jumps": 2,
+                "time": 1.6,
+                "limited": "J",
+                "angleString": "-1",
+                "simulated": simulated,
+                "datetime": "2026-01-02_10-30-00",
+            }
+            for source_id, simulated in [(1, 0), (2, 1)]
+        ]
+    )
+    monkeypatch.setattr(ChronojumpFlow, "_current_rows", lambda self, table: source)
+
+    rows = ChronojumpFlow()._silver_reactive_jumps("2026-05-28T00:00:00").collect()
+
+    assert [row["source_jump_id"] for row in rows] == [1]
+
+
+def test_builds_jump_results_from_existing_silver_tables(monkeypatch):
     try:
         spark = config.get_spark()
     except Exception as exc:
@@ -447,75 +518,70 @@ def test_gold_builds_jump_results_from_existing_silver_tables(monkeypatch):
     monkeypatch.setattr(chronojump_etl, "DeltaSink", _FakeSink)
     monkeypatch.setattr(chronojump_etl, "LookupStep", _FakeLookupStep)
 
-    result = ChronojumpFlow()._gold()
+    result = ChronojumpFlow().build_jump_metrics_from_silver()
 
+    assert "source_person_id" not in result.columns
+    assert "_athlete_name" not in result.columns
     rows = {
-        (row["event_kind"], row["source_event_id"]): row.asDict()
+        (row["event_kind"], row["source_event_id"], row["series_jump_number"]): row.asDict()
         for row in result.collect()
     }
-    assert set(rows) == {("jump", 1), ("reactive_jump", 2), ("jump", 3), ("jump", 4)}
-    assert rows[("jump", 1)]["type_description"] == "Countermovement jump"
-    assert rows[("reactive_jump", 2)]["type_description"] == "Reactive jump"
-    assert rows[("jump", 1)]["athlete_id"] == 10
-    assert rows[("reactive_jump", 2)]["athlete_id"] == 10
-    assert rows[("jump", 1)]["body_weight_kg"] == 70.0
-    assert rows[("jump", 1)]["extra_weight_kg"] == 0.0
-    assert str(rows[("jump", 1)]["test_date"]) == "2024-09-01"
-    assert rows[("jump", 1)]["test_year"] == 2024
-    assert rows[("jump", 1)]["season"] == "2024-2025"
-    assert rows[("jump", 1)]["session_attempt_number"] == 1
-    assert rows[("jump", 1)]["session_attempt_count"] == 2
-    assert rows[("jump", 1)]["jump_height_m"] == pytest.approx(0.3065625)
-    assert rows[("jump", 1)]["jump_height_cm"] == pytest.approx(30.65625)
-    assert rows[("jump", 1)]["initial_speed_ms"] == pytest.approx(2.4525, rel=1e-4)
-    assert rows[("jump", 1)]["q_index"] == pytest.approx(2.5)
-    assert rows[("jump", 1)]["dj_index"] == pytest.approx(150.0)
-    assert rows[("jump", 1)]["reactive_strength_index"] == pytest.approx(1.5328125)
-    assert rows[("jump", 1)]["dynamic_rebound_index"] == pytest.approx(0.78125)
-    assert rows[("jump", 1)]["jump_power_formula"] == "Chronojump DJ"
-    assert rows[("jump", 1)]["jump_power_w"] == pytest.approx(
+    assert set(rows) == {
+        ("jump", 1, None),
+        ("reactive_jump", 2, 1),
+        ("reactive_jump", 2, 2),
+        ("jump", 3, None),
+        ("jump", 4, None),
+    }
+    jump_1 = rows[("jump", 1, None)]
+    reactive_1 = rows[("reactive_jump", 2, 1)]
+    reactive_2 = rows[("reactive_jump", 2, 2)]
+    assert jump_1["series_id"] is None
+    assert reactive_1["series_id"] == 2
+    assert reactive_1["flight_time"] == pytest.approx(0.5)
+    assert reactive_1["contact_time"] == pytest.approx(0.2)
+    assert reactive_2["flight_time"] == pytest.approx(0.6)
+    assert reactive_2["contact_time"] == pytest.approx(0.3)
+    assert reactive_1["jump_height_m"] != reactive_2["jump_height_m"]
+    assert reactive_1["jump_power_w"] is not None
+    assert reactive_1["jump_power_formula"] == "Chronojump DJ"
+    assert jump_1["type_description"] == "Countermovement jump"
+    assert reactive_1["type_description"] == "Reactive jump"
+    assert jump_1["athlete_id"] == 10
+    assert reactive_1["athlete_id"] == 10
+    assert jump_1["body_weight_kg"] == 70.0
+    assert jump_1["extra_weight_kg"] == 0.0
+    assert jump_1["jump_height_m"] == pytest.approx(0.3065625)
+    assert jump_1["jump_height_cm"] == pytest.approx(30.65625)
+    assert jump_1["initial_speed_ms"] == pytest.approx(2.4525, rel=1e-4)
+    assert jump_1["q_index"] == pytest.approx(2.5)
+    assert jump_1["dj_index"] == pytest.approx(150.0)
+    assert jump_1["reactive_strength_index"] == pytest.approx(1.5328125)
+    assert jump_1["dynamic_rebound_index"] == pytest.approx(0.78125)
+    assert jump_1["jump_power_formula"] == "Chronojump DJ"
+    assert jump_1["jump_power_w"] == pytest.approx(
         70.0 * 9.81 * (1.22625 * 0.5**2) / 0.2
     )
-    assert rows[("jump", 1)]["normalized_power_w_kg"] == pytest.approx(
-        rows[("jump", 1)]["jump_power_w"] / 70.0
+    assert jump_1["normalized_power_w_kg"] == pytest.approx(
+        jump_1["jump_power_w"] / 70.0
     )
-    assert rows[("jump", 1)]["stiffness"] == pytest.approx(
+    assert jump_1["stiffness"] == pytest.approx(
         70.0
         * 3.141592653589793
         * (0.5 + 0.2)
         / (0.2**2 * (((0.5 + 0.2) / 3.141592653589793) - 0.2 / 4.0))
     )
-    assert rows[("jump", 1)]["session_max_jump_height_cm"] == pytest.approx(
-        rows[("jump", 3)]["jump_height_cm"]
+    assert reactive_1["jump_height_m"] == pytest.approx(
+        4.905 * (0.5 / 2.0) ** 2
     )
-    assert rows[("jump", 1)]["session_min_jump_height_cm"] == pytest.approx(
-        rows[("jump", 1)]["jump_height_cm"]
+    assert reactive_1["normalized_reactive_bosco_power_w_kg"] == pytest.approx(
+        reactive_1["reactive_bosco_power_w"] / 70.0
     )
-    assert rows[("jump", 1)]["session_avg_jump_height_cm"] == pytest.approx(
-        (rows[("jump", 1)]["jump_height_cm"] + rows[("jump", 3)]["jump_height_cm"]) / 2.0
-    )
-    assert rows[("jump", 3)]["session_attempt_number"] == 2
-    assert rows[("jump", 4)]["session_attempt_number"] == 1
-    assert rows[("jump", 4)]["season_to_date_max_jump_height_cm"] == pytest.approx(
-        rows[("jump", 3)]["jump_height_cm"]
-    )
-    assert rows[("jump", 4)]["season_to_date_min_jump_height_cm"] == pytest.approx(
-        rows[("jump", 4)]["jump_height_cm"]
-    )
-    assert rows[("reactive_jump", 2)]["jump_height_m"] == pytest.approx(
-        4.905 * (0.55 / 2.0) ** 2
-    )
-    assert rows[("reactive_jump", 2)]["normalized_reactive_bosco_power_w_kg"] == pytest.approx(
-        rows[("reactive_jump", 2)]["reactive_bosco_power_w"] / 70.0
-    )
-    assert rows[("reactive_jump", 2)]["session_attempt_number"] == 1
-    assert rows[("reactive_jump", 2)]["session_attempt_count"] == 1
-    assert rows[("reactive_jump", 2)]["q_index"] == pytest.approx(2.2)
-    assert rows[("reactive_jump", 2)]["reactive_bosco_power_w"] == pytest.approx(
+    assert reactive_1["q_index"] == pytest.approx(2.5)
+    assert reactive_1["reactive_bosco_power_w"] == pytest.approx(
         9.81 * 9.81 * 0.55 * 5 * 12.0 / (4.0 * 5 * (12.0 - 0.55 * 5))
     )
-    assert _FakeSink.writes[0][0] == "gold.chronojump_jump_results"
-    assert _FakeSink.writes[0][1] == "overwrite"
+    assert _FakeSink.writes == []
 
 
 def test_attach_athletes_preserves_rows_when_silver_athletes_is_missing(monkeypatch):

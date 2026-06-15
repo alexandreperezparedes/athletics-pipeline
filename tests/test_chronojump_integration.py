@@ -10,7 +10,7 @@ def test_chronojump_flow_registered_and_export_named():
     from src.orchestration.flows import _REGISTRY
 
     assert "chronojump" in [flow.name for flow in _REGISTRY]
-    assert EXPORT_FILENAMES["chronojump_jump_results"] == "chronojump_jump_results.json"
+    assert "chronojump_jump_results" not in EXPORT_FILENAMES
 
 
 def test_chronojump_curated_tables_declared():
@@ -23,7 +23,7 @@ def test_chronojump_curated_tables_declared():
         "silver.chronojump_jumps",
         "silver.chronojump_reactive_jumps",
     }.issubset(SILVER_TABLES)
-    assert "gold.chronojump_jump_results" in GOLD_TABLES
+    assert "gold.chronojump_jump_results" not in GOLD_TABLES
     assert "gold.chronojump_force_sensor_captures" not in GOLD_TABLES
 
 

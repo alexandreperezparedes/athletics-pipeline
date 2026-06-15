@@ -17,6 +17,11 @@ def test_prefect_yaml_has_expected_flow_deployments():
         "src.orchestration.prefect_deployments:adr",
         "src.orchestration.prefect_deployments:rfea_ranking",
         "src.orchestration.prefect_deployments:chronojump",
+        "src.orchestration.prefect_deployments:jumps",
+        "src.orchestration.prefect_deployments:adr_jumps",
+        "src.orchestration.prefect_deployments:chronojump_jumps",
+        "src.orchestration.prefect_deployments:jump_types",
+        "src.orchestration.prefect_deployments:jump_results",
         "src.orchestration.prefect_deployments:export_sync",
     }
 
@@ -66,3 +71,45 @@ def test_rfea_schedule_is_weekly():
         if deployment["entrypoint"].endswith(":rfea_ranking")
     )
     assert rfea["schedules"][0]["cron"] == "0 6 * * 1"
+
+
+def test_jumps_deployment_exposes_complete_pipeline_parameters():
+    data = _prefect_yaml()
+    jumps = next(
+        deployment
+        for deployment in data["deployments"]
+        if deployment["entrypoint"].endswith(":jumps")
+    )
+
+    assert set(jumps["parameters"]) == {
+        "user",
+        "password",
+        "mode",
+        "source_path",
+        "source_strategy",
+        "date",
+        "export",
+        "export_profile",
+        "emit_metrics",
+        "dependencies",
+    }
+
+
+def test_chronojump_deployments_use_single_editable_incremental_default():
+    data = _prefect_yaml()
+    chronojump = [
+        deployment
+        for deployment in data["deployments"]
+        if deployment["entrypoint"].endswith(":chronojump")
+    ]
+
+    assert len(chronojump) == 1
+    assert chronojump[0]["name"] == "local"
+    assert chronojump[0]["parameters"]["mode"] == "incremental"
+
+    chronojump_jumps = next(
+        deployment
+        for deployment in data["deployments"]
+        if deployment["entrypoint"].endswith(":chronojump_jumps")
+    )
+    assert chronojump_jumps["parameters"]["mode"] == "incremental"

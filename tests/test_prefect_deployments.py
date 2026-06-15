@@ -14,6 +14,11 @@ def test_deployment_entrypoints_load_as_prefect_flows():
         "src.orchestration.prefect_deployments:adr": "adr",
         "src.orchestration.prefect_deployments:rfea_ranking": "rfea-ranking",
         "src.orchestration.prefect_deployments:chronojump": "chronojump",
+        "src.orchestration.prefect_deployments:jumps": "jumps",
+        "src.orchestration.prefect_deployments:adr_jumps": "adr-jumps",
+        "src.orchestration.prefect_deployments:chronojump_jumps": "chronojump-jumps",
+        "src.orchestration.prefect_deployments:jump_types": "jump-types",
+        "src.orchestration.prefect_deployments:jump_results": "jump-results",
         "src.orchestration.prefect_deployments:export_sync": "export-sync",
     }
 
@@ -149,6 +154,29 @@ def test_chronojump_entrypoint_passes_source_and_mode(monkeypatch):
     assert calls[0]["mode"] == "incremental"
     assert calls[0]["source_path"] == "chronojump.db"
     assert calls[0]["source_strategy"] == "snapshot_file"
+
+
+def test_jumps_entrypoint_passes_source_and_use_case_parameters(monkeypatch):
+    calls = []
+    monkeypatch.setattr(deployments, "JumpsFlow", lambda: _FakeFlow(calls))
+
+    _call_entrypoint(
+        deployments.jumps,
+        mode="incremental",
+        source_path="chronojump.db",
+        user="adr-user",
+        password="adr-password",
+        date="20260102",
+        export=True,
+    )
+
+    assert calls[0]["export"] is True
+    assert calls[0]["mode"] == "incremental"
+    assert calls[0]["source_path"] == "chronojump.db"
+    assert calls[0]["user"] == "adr-user"
+    assert calls[0]["password"] == "adr-password"
+    assert calls[0]["date"] == "20260102"
+    assert calls[0]["dependencies"] is True
 
 
 def test_export_sync_entrypoint_defaults_real_profile(monkeypatch):

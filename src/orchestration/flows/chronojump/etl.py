@@ -13,11 +13,10 @@ from pyspark.errors import AnalysisException
 from pyspark.sql import DataFrame, Window
 
 from ....connectors.sinks.delta import DeltaSink
-from ....connectors.sinks.json import JSONSink
 from ....connectors.sources.sqlite import SQLiteConnector
 from ....etl.steps import LookupStep
 from ....utils.config import config
-from ...core.base_flow import ALL_LAYERS, BaseFlow, EXPORT_FILENAMES
+from ...core.base_flow import ALL_LAYERS, BaseFlow
 from .manifest import CHRONOJUMP_ENTITIES, EntitySpec, inspect_session
 
 
@@ -61,12 +60,46 @@ def _positive(column: sf.Column) -> sf.Column:
     return column.isNotNull() & (column > 0)
 
 
-def _safe_divide(numerator: sf.Column, denominator: sf.Column) -> sf.Column:
+def _divide_by_positive(numerator: sf.Column, denominator: sf.Column) -> sf.Column:
     return sf.when(_positive(denominator), numerator / denominator)
 
 
 def _jump_height_m(flight_time: sf.Column) -> sf.Column:
     return sf.when(_positive(flight_time), sf.lit(4.905) * (flight_time / sf.lit(2.0)) ** 2)
+
+
+def _explode_reactive_series(df: DataFrame) -> DataFrame:
+    parsed = (
+        df.withColumn(
+            "_flight_times",
+            sf.transform(
+                sf.split(sf.coalesce(sf.col("flight_times"), sf.lit("")), "="),
+                lambda value: sf.when(sf.trim(value) != "", sf.trim(value).cast("double")),
+            ),
+        )
+        .withColumn(
+            "_contact_times",
+            sf.transform(
+                sf.split(sf.coalesce(sf.col("contact_times"), sf.lit("")), "="),
+                lambda value: sf.when(sf.trim(value) != "", sf.trim(value).cast("double")),
+            ),
+        )
+        .withColumn("_series_values", sf.arrays_zip("_flight_times", "_contact_times"))
+    )
+    exploded = parsed.select(
+        "*",
+        sf.posexplode_outer("_series_values").alias("_series_jump_index", "_series_jump"),
+    )
+    return (
+        exploded.filter(
+            sf.col("_series_jump._flight_times").isNotNull()
+            | sf.col("_series_jump._contact_times").isNotNull()
+        )
+        .withColumn("series_jump_number", (sf.col("_series_jump_index") + 1).cast("int"))
+        .withColumn("flight_time", sf.col("_series_jump._flight_times").cast("double"))
+        .withColumn("contact_time", sf.col("_series_jump._contact_times").cast("double"))
+        .drop("_flight_times", "_contact_times", "_series_values", "_series_jump_index", "_series_jump")
+    )
 
 
 def _add_chronojump_measures(df: DataFrame) -> DataFrame:
@@ -80,7 +113,7 @@ def _add_chronojump_measures(df: DataFrame) -> DataFrame:
         sf.col("body_weight_kg") * sf.col("weight") / sf.lit(100.0),
     )
     total_mass = sf.col("body_weight_kg") + sf.coalesce(extra_weight, sf.lit(0.0))
-    dj_power = _safe_divide(
+    dj_power = _divide_by_positive(
         total_mass * sf.lit(9.81) * (fall_m + sf.lit(1.22625) * sf.col("flight_time") ** 2),
         sf.col("contact_time"),
     )
@@ -104,12 +137,12 @@ def _add_chronojump_measures(df: DataFrame) -> DataFrame:
         .withColumn("jump_height_m", height_m)
         .withColumn("jump_height_cm", height_cm)
         .withColumn("initial_speed_ms", sf.sqrt(sf.lit(2.0) * sf.lit(9.81) * height_m))
-        .withColumn("q_index", _safe_divide(flight, contact))
-        .withColumn("dj_index", _safe_divide(sf.lit(100.0) * (flight - contact), contact))
-        .withColumn("reactive_strength_index", _safe_divide(height_m, contact))
+        .withColumn("q_index", _divide_by_positive(flight, contact))
+        .withColumn("dj_index", _divide_by_positive(sf.lit(100.0) * (flight - contact), contact))
+        .withColumn("reactive_strength_index", _divide_by_positive(height_m, contact))
         .withColumn(
             "dynamic_rebound_index",
-            _safe_divide(fall_m + height_m, sf.lit(9.81) * contact**2),
+            _divide_by_positive(fall_m + height_m, sf.lit(9.81) * contact**2),
         )
         .withColumn(
             "stiffness",
@@ -121,30 +154,24 @@ def _add_chronojump_measures(df: DataFrame) -> DataFrame:
         .withColumn(
             "jump_power_w",
             sf.when(
-                (sf.col("event_kind") == "jump")
-                & _positive(sf.col("flight_time"))
+                _positive(sf.col("flight_time"))
                 & _positive(total_mass)
                 & _positive(sf.col("contact_time")),
                 dj_power,
             ).when(
-                (sf.col("event_kind") == "jump")
-                & _positive(sf.col("flight_time"))
-                & _positive(total_mass),
+                _positive(sf.col("flight_time")) & _positive(total_mass),
                 lewis_power,
             ),
         )
         .withColumn(
             "jump_power_formula",
             sf.when(
-                (sf.col("event_kind") == "jump")
-                & _positive(sf.col("flight_time"))
+                _positive(sf.col("flight_time"))
                 & _positive(total_mass)
                 & _positive(sf.col("contact_time")),
                 sf.lit("Chronojump DJ"),
             ).when(
-                (sf.col("event_kind") == "jump")
-                & _positive(sf.col("flight_time"))
-                & _positive(total_mass),
+                _positive(sf.col("flight_time")) & _positive(total_mass),
                 sf.lit("Lewis 1974"),
             ),
         )
@@ -164,90 +191,13 @@ def _add_chronojump_measures(df: DataFrame) -> DataFrame:
                 / reactive_bosco_denominator,
             ),
         )
-    )
-
-
-def _add_chronojump_session_metrics(df: DataFrame) -> DataFrame:
-    test_date = sf.to_date("test_datetime")
-    test_year = sf.year(test_date)
-    season_start_year = sf.when(sf.month(test_date) >= 9, test_year).otherwise(test_year - 1)
-    session_window = Window.partitionBy("athlete_id", test_date, "event_kind", "jump_type")
-    attempt_window = session_window.orderBy(
-        sf.col("test_datetime").asc_nulls_last(), sf.col("source_event_id")
-    )
-    season_window = (
-        Window.partitionBy("athlete_id", "season", "event_kind", "jump_type")
-        .orderBy(sf.col("test_date").asc_nulls_last(), sf.col("test_datetime").asc_nulls_last(), sf.col("source_event_id"))
-        .rowsBetween(Window.unboundedPreceding, Window.currentRow)
-    )
-
-    enriched = (
-        df.withColumn("test_date", test_date)
-        .withColumn("test_year", test_year.cast("int"))
         .withColumn(
-            "season",
-            sf.concat_ws("-", season_start_year.cast("string"), (season_start_year + 1).cast("string")),
+            "normalized_power_w_kg",
+            _divide_by_positive(sf.col("jump_power_w"), sf.col("body_weight_kg")),
         )
-        .withColumn("normalized_power_w_kg", _safe_divide(sf.col("jump_power_w"), sf.col("body_weight_kg")))
         .withColumn(
             "normalized_reactive_bosco_power_w_kg",
-            _safe_divide(sf.col("reactive_bosco_power_w"), sf.col("body_weight_kg")),
-        )
-    )
-
-    return (
-        enriched.withColumn("session_attempt_number", sf.row_number().over(attempt_window))
-        .withColumn("session_attempt_count", sf.count(sf.lit(1)).over(session_window).cast("int"))
-        .withColumn("session_max_jump_height_cm", sf.max("jump_height_cm").over(session_window))
-        .withColumn("session_min_jump_height_cm", sf.min("jump_height_cm").over(session_window))
-        .withColumn("session_avg_jump_height_cm", sf.avg("jump_height_cm").over(session_window))
-        .withColumn(
-            "session_max_normalized_power_w_kg",
-            sf.max("normalized_power_w_kg").over(session_window),
-        )
-        .withColumn(
-            "session_min_normalized_power_w_kg",
-            sf.min("normalized_power_w_kg").over(session_window),
-        )
-        .withColumn(
-            "session_avg_normalized_power_w_kg",
-            sf.avg("normalized_power_w_kg").over(session_window),
-        )
-        .withColumn(
-            "session_max_reactive_strength_index",
-            sf.max("reactive_strength_index").over(session_window),
-        )
-        .withColumn(
-            "session_min_reactive_strength_index",
-            sf.min("reactive_strength_index").over(session_window),
-        )
-        .withColumn(
-            "session_avg_reactive_strength_index",
-            sf.avg("reactive_strength_index").over(session_window),
-        )
-        .withColumn(
-            "season_to_date_max_jump_height_cm",
-            sf.max("jump_height_cm").over(season_window),
-        )
-        .withColumn(
-            "season_to_date_min_jump_height_cm",
-            sf.min("jump_height_cm").over(season_window),
-        )
-        .withColumn(
-            "season_to_date_max_normalized_power_w_kg",
-            sf.max("normalized_power_w_kg").over(season_window),
-        )
-        .withColumn(
-            "season_to_date_min_normalized_power_w_kg",
-            sf.min("normalized_power_w_kg").over(season_window),
-        )
-        .withColumn(
-            "season_to_date_max_reactive_strength_index",
-            sf.max("reactive_strength_index").over(season_window),
-        )
-        .withColumn(
-            "season_to_date_min_reactive_strength_index",
-            sf.min("reactive_strength_index").over(season_window),
+            _divide_by_positive(sf.col("reactive_bosco_power_w"), sf.col("body_weight_kg")),
         )
     )
 
@@ -260,8 +210,6 @@ class ChronojumpFlow(BaseFlow):
         super().__init__()
         self.task_bronze = self.make_task(self._ingest, task_name="chronojump_bronze")
         self.task_silver = self.make_task(self._silver, task_name="chronojump_silver")
-        self.task_gold = self.make_task(self._gold, task_name="chronojump_gold")
-        self.task_export = self.make_task(self._export_gold, task_name="chronojump_export")
 
     @staticmethod
     def _load_state() -> dict[str, Any]:
@@ -565,6 +513,8 @@ class ChronojumpFlow(BaseFlow):
             sf.col("angle").cast("double").alias("angle"),
             sf.col("simulated").cast("int").alias("simulated"),
             _safe_timestamp("datetime").alias("test_datetime"),
+        ).filter(
+            sf.coalesce(sf.col("simulated"), sf.lit(0)) == 0
         ).withColumn("_updated_at", updated_at)
 
     def _silver_reactive_jumps(self, updated_at: Any) -> DataFrame:
@@ -610,9 +560,11 @@ class ChronojumpFlow(BaseFlow):
             sf.col("angleString").alias("angle_string"),
             sf.col("simulated").cast("int").alias("simulated"),
             _safe_timestamp("datetime").alias("test_datetime"),
+        ).filter(
+            sf.coalesce(sf.col("simulated"), sf.lit(0)) == 0
         ).withColumn("_updated_at", updated_at)
 
-    def _gold(self) -> DataFrame:
+    def build_jump_metrics_from_silver(self) -> DataFrame:
         spark = config.get_spark()
         jumps = spark.table("silver.chronojump_jumps").alias("j")
         reactive = spark.table("silver.chronojump_reactive_jumps").alias("r")
@@ -643,22 +595,16 @@ class ChronojumpFlow(BaseFlow):
                 sf.col("jt.description").alias("type_description"),
                 "j.flight_time",
                 "j.contact_time",
-                sf.lit(None).cast("double").alias("max_flight_time"),
-                sf.lit(None).cast("double").alias("max_contact_time"),
-                sf.lit(None).cast("double").alias("avg_flight_time"),
-                sf.lit(None).cast("double").alias("avg_contact_time"),
                 "j.fall",
                 "j.weight",
                 sf.col("ps.weight_kg").alias("body_weight_kg"),
-                sf.lit(None).cast("int").alias("jumps"),
-                sf.lit(None).cast("double").alias("total_time"),
                 "j.angle",
-                sf.lit(None).cast("string").alias("angle_string"),
                 "j.simulated",
                 "j.test_datetime",
                 sf.col("j.description").alias("source_description"),
             )
         )
+        reactive = _explode_reactive_series(reactive).alias("r")
         reactive_joined = (
             reactive.join(persons, sf.col("r.source_person_id") == sf.col("p.source_person_id"), "left")
             .join(
@@ -672,6 +618,8 @@ class ChronojumpFlow(BaseFlow):
             .select(
                 sf.col("r.source_jump_id").alias("source_event_id"),
                 sf.lit("reactive_jump").alias("event_kind"),
+                sf.col("r.source_jump_id").alias("series_id"),
+                "r.series_jump_number",
                 "r.source_person_id",
                 "p._athlete_name",
                 "r.source_session_id",
@@ -679,8 +627,8 @@ class ChronojumpFlow(BaseFlow):
                 "s.session_date",
                 "r.jump_type",
                 sf.col("rt.description").alias("type_description"),
-                sf.lit(None).cast("double").alias("flight_time"),
-                sf.lit(None).cast("double").alias("contact_time"),
+                "r.flight_time",
+                "r.contact_time",
                 "r.max_flight_time",
                 "r.max_contact_time",
                 "r.avg_flight_time",
@@ -690,19 +638,17 @@ class ChronojumpFlow(BaseFlow):
                 sf.col("ps.weight_kg").alias("body_weight_kg"),
                 "r.jumps",
                 "r.total_time",
-                sf.lit(None).cast("double").alias("angle"),
                 "r.angle_string",
                 "r.simulated",
                 "r.test_datetime",
                 sf.col("r.description").alias("source_description"),
             )
         )
-        joined = simple.unionByName(reactive_joined)
-        gold = _add_chronojump_session_metrics(
-            self._attach_athletes(_add_chronojump_measures(joined))
+        joined = simple.unionByName(reactive_joined, allowMissingColumns=True)
+        resolved = self._attach_athletes(_add_chronojump_measures(joined)).drop(
+            "source_person_id", "_athlete_name"
         )
-        DeltaSink().run(gold, table="gold.chronojump_jump_results", mode="overwrite")
-        return gold
+        return resolved
 
     @staticmethod
     def _attach_athletes(df: DataFrame) -> DataFrame:
@@ -722,13 +668,6 @@ class ChronojumpFlow(BaseFlow):
                 "[chronojump] silver.athletes is unavailable; preserving rows with null athlete_id"
             )
             return df.withColumn("athlete_id", sf.lit(None).cast("int"))
-
-    def _export_gold(self, df: DataFrame, export_profile: Optional[str]) -> str:
-        destination = self.resolve_export_destination(
-            EXPORT_FILENAMES["chronojump_jump_results"], profile=export_profile
-        )
-        JSONSink().run(df, destination, partitions=None, format="json")
-        return destination
 
     def run(
         self,
@@ -755,9 +694,7 @@ class ChronojumpFlow(BaseFlow):
         if "silver" in selected_layers:
             silver = self.task_silver()
         if "gold" in selected_layers:
-            gold = self.task_gold()
-        if export and gold is not None and not gold.isEmpty():
-            self.task_export(gold, export_profile)
+            logger.info("[chronojump] source-specific Gold is retired; use the jumps flow")
         self.publish_run_summary(
             title="chronojump run summary",
             details={"layers": sorted(selected_layers), "mode": selected_mode, "source_strategy": strategy},

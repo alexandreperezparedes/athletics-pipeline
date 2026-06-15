@@ -87,5 +87,5 @@ class TestAdrExportFilenameKeys:
     def test_encoder_sessions_maps_to_adr_encoder(self):
         assert EXPORT_FILENAMES["encoder_sessions"] == "adr_encoder.json"
 
-    def test_jumping_sessions_maps_to_adr_jumping(self):
-        assert EXPORT_FILENAMES["jumping_sessions"] == "adr_jumping.json"
+    def test_jumping_sessions_source_specific_export_is_retired(self):
+        assert "jumping_sessions" not in EXPORT_FILENAMES

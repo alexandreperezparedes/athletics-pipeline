@@ -7,11 +7,13 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.utils.config import config
 from src.etl.steps import (
+    AlignSchemaStep,
     CastSpec, CastStep,
     SplitArraySpec, SplitArrayStep,
     ColumnSpec, ExplodeStep,
     AggSpec, AggregateStep,
     DerivedSpec, DeriveStep,
+    EnsureColumnsStep,
     MapTokenStep,
     NormalizeStep,
     RenameStep,
@@ -179,6 +181,56 @@ class TestMapTokenStep:
         assert rows["a+b test"] == ("Special", "Special")
         assert rows["ab test"] == ("Salto Libre", "SaltoLibre")
         assert rows["cmj 12s"] == ("Abalakov", "Abalakov")
+
+
+class TestGenerateIdStep:
+    def test_generates_stable_normalized_md5_id(self, spark):
+        from src.etl.steps import GenerateIdStep
+
+        df = spark.createDataFrame(
+            [(" Chronojump ", "EVENT-1", 2), ("chronojump", "event-1", 2)],
+            ["source", "record", "position"],
+        )
+
+        rows = GenerateIdStep(
+            sources=["source", "record", "position"],
+            alias="id",
+        ).run(df, "any").collect()
+
+        assert rows[0]["id"] == rows[1]["id"]
+        assert len(rows[0]["id"]) == 32
+
+    def test_rejects_missing_source_columns(self, spark):
+        from src.etl.steps import GenerateIdStep
+
+        df = spark.createDataFrame([("ADR",)], ["source"])
+
+        with pytest.raises(ValueError, match="source columns missing"):
+            GenerateIdStep(["source", "record"], "id").run(df, "any")
+
+
+class TestAlignSchemaStep:
+    def test_casts_existing_columns_adds_missing_nulls_and_orders_output(self, spark):
+        df = spark.createDataFrame([("7", "keep")], ["athlete_id", "ignored"])
+
+        result = AlignSchemaStep(
+            [("jump_id", "string"), ("athlete_id", "int")]
+        ).run(df, "any")
+
+        assert result.columns == ["jump_id", "athlete_id"]
+        assert result.first().asDict() == {"jump_id": None, "athlete_id": 7}
+
+
+class TestEnsureColumnsStep:
+    def test_adds_only_missing_typed_null_columns(self, spark):
+        df = spark.createDataFrame([("7",)], ["athlete_id"])
+
+        result = EnsureColumnsStep(
+            [("athlete_id", "int"), ("jump_power_w", "double")]
+        ).run(df, "any")
+
+        assert result.columns == ["athlete_id", "jump_power_w"]
+        assert result.first().asDict() == {"athlete_id": "7", "jump_power_w": None}
 
 
 class TestExplodeArrayStep:

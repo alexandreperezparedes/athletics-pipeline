@@ -61,8 +61,14 @@ athletics-pipeline/
 | `sprint_trials` | CSVs in `data/raw/sprint_trials/` | `data/bronze/sprint_trials/partition=YYYYMMDD/<file>.csv`, hash-tracked in `bronze.raw_ingestion_log` | `silver.sprint_trials`, `gold.sprint_trials` (incl. `athlete_id` via `LookupStep`) |
 | `adr` | Firebase Firestore (`adr-encoder` project) | `data/bronze/adr/<collection>/partition=YYYYMMDD/*.jsonl` | `silver.adr_<collection>`, `gold.adr_<collection>` (incl. `athlete_id` via `LookupStep`) |
 | `rfea-ranking` | RFEA ranking web endpoints | `data/bronze/rfea_ranking/` JSON artifacts + `data/bronze/rfea_ranking_state/` state artifacts | `silver.rfea_ranking`, `gold.rfea_ranking` |
-| `chronojump` | Chronojump SQLite database (`2.46+`) | Append-only `bronze.chronojump_<source_table>` Delta tables + `data/bronze/chronojump_state/` control state | Jump-focused `silver.chronojump_*`, `gold.chronojump_jump_results` |
+| `chronojump` | Chronojump SQLite database (`2.46+`) | Append-only `bronze.chronojump_<source_table>` Delta tables + `data/bronze/chronojump_state/` control state | Jump-focused `silver.chronojump_*` |
+| `jump-results` | ADR and Chronojump Silver jump measurements | Existing source-specific Silver tables | Canonical one-physical-jump-per-row `gold.jump_results` |
+| `jumps` | ADR and Chronojump jump sources | Runs both source-specific Bronze/Silver flows when dependencies are enabled | Regenerates `gold.jump_types` and `gold.jump_results` |
 | `export-sync` | Configured export profile path | N/A | Copies selected profiled exports into `website/data/` |
+
+`gold.jump_results` is the canonical jump-analysis contract. It unifies jump
+types, units, RSI, identifiers, and lineage across ADR and Chronojump. The
+source-specific Gold jump tables are retired in favor of this canonical table.
 
 `AthletesFlow.dependants` declares that a successful silver-layer rebuild triggers gold-only re-runs of `SprintTrialsFlow` and `AdrFlow`, so their `LookupStep`s pick up new aliases automatically.
 

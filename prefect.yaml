@@ -85,7 +85,7 @@ deployments:
         timezone: Europe/Madrid
         active: false
 
-  - name: local-incremental
+  - name: local
     entrypoint: src.orchestration.prefect_deployments:chronojump
     work_pool:
       name: athletics-local
@@ -105,14 +105,60 @@ deployments:
         timezone: Europe/Madrid
         active: false
 
-  - name: local-full
-    entrypoint: src.orchestration.prefect_deployments:chronojump
+  - name: local
+    entrypoint: src.orchestration.prefect_deployments:jump_results
+    work_pool:
+      name: athletics-local
+      work_queue_name: default
+    parameters:
+      export: false
+      export_profile: real
+      emit_metrics: true
+
+  - name: local
+    entrypoint: src.orchestration.prefect_deployments:jump_types
+    work_pool:
+      name: athletics-local
+      work_queue_name: default
+    parameters:
+      export: false
+      export_profile: real
+      emit_metrics: true
+
+  - name: local
+    entrypoint: src.orchestration.prefect_deployments:adr_jumps
     work_pool:
       name: athletics-local
       work_queue_name: default
     parameters:
       layers: null
-      mode: full
+      user: null
+      password: null
+      date: null
+      emit_metrics: true
+
+  - name: local
+    entrypoint: src.orchestration.prefect_deployments:chronojump_jumps
+    work_pool:
+      name: athletics-local
+      work_queue_name: default
+    parameters:
+      layers: null
+      mode: incremental
+      source_path: null
+      source_strategy: null
+      date: null
+      emit_metrics: true
+
+  - name: local
+    entrypoint: src.orchestration.prefect_deployments:jumps
+    work_pool:
+      name: athletics-local
+      work_queue_name: default
+    parameters:
+      user: null
+      password: null
+      mode: incremental
       source_path: null
       source_strategy: null
       date: null
@@ -121,7 +167,7 @@ deployments:
       emit_metrics: true
       dependencies: true
     schedules:
-      - cron: "0 19 * * 0"
+      - cron: "15 20 * * *"
         timezone: Europe/Madrid
         active: false
 

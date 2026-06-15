@@ -8,6 +8,8 @@ Flow catalog
     adr               src/orchestration/flows/adr/etl.py
     rfea_ranking      src/orchestration/flows/rfea_ranking/etl.py
     chronojump        src/orchestration/flows/chronojump/etl.py
+    jump-results      src/orchestration/flows/jump_results/etl.py
+    jumps             src/orchestration/flows/jumps/etl.py
     export_sync       src/orchestration/flows/export_sync/etl.py
 
 Usage
@@ -32,6 +34,8 @@ from .sprint_trials.etl import SprintTrialsFlow
 from .export_sync.etl import ExportSyncFlow
 from .rfea_ranking.etl import RfeaRankingFlow
 from .chronojump.etl import ChronojumpFlow
+from .jump_results.etl import JumpResultsFlow
+from .jumps.etl import AdrJumpsFlow, ChronojumpJumpsFlow, JumpTypesFlow, JumpsFlow
 
 
 _REGISTRY: List[BaseFlow] = [
@@ -40,6 +44,11 @@ _REGISTRY: List[BaseFlow] = [
     AdrFlow(),
     RfeaRankingFlow(),
     ChronojumpFlow(),
+    JumpResultsFlow(),
+    AdrJumpsFlow(),
+    ChronojumpJumpsFlow(),
+    JumpTypesFlow(),
+    JumpsFlow(),
     ExportSyncFlow(),
 ]
 

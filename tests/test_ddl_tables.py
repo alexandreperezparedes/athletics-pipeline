@@ -1,7 +1,7 @@
 """Tests for the tables.py DDL registry."""
 import re
 
-from src.orchestration.ddl.tables import SILVER_TABLES, GOLD_TABLES, all_tables
+from src.orchestration.ddl.tables import SILVER_TABLES, GOLD_TABLES, all_tables, table_schema
 from src.utils.config import config
 
 
@@ -48,6 +48,17 @@ def test_gold_tables_no_pipeline_meta():
     for full_name, ddl in GOLD_TABLES.items():
         assert "_updated_at" not in ddl, f"{full_name} has stale _updated_at"
         assert "_ingest_timestamp" not in ddl, f"{full_name} has _ingest_timestamp"
+
+
+def test_table_schema_returns_ordered_column_types_without_constraints():
+    schema = table_schema("gold.jump_results")
+
+    assert schema[:3] == [
+        ("jump_id", "string"),
+        ("athlete_id", "int"),
+        ("source_system", "string"),
+    ]
+    assert schema[-1] == ("series_normalized_reactive_bosco_power_w_kg", "double")
 
 
 def test_gold_exercises_uses_generic_numeric_identifier():

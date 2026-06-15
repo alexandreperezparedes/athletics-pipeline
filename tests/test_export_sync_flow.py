@@ -49,20 +49,20 @@ class TestSyncMapping:
         key = ("adr/encoder_sessions", "adr_encoder.json")
         assert SYNC_MAPPING[key] == "adr_encoder.json"
 
-    def test_adr_jumping_maps_to_adr_jumping_json(self):
-        """adr/jumping_sessions should map to adr_jumping.json."""
-        key = ("adr/jumping_sessions", "adr_jumping.json")
-        assert SYNC_MAPPING[key] == "adr_jumping.json"
+    def test_adr_jumping_export_is_retired(self):
+        assert not any(key[0] == "adr/jumping_sessions" for key in SYNC_MAPPING)
 
     def test_rfea_ranking_maps_to_rfea_ranking_json(self):
         """rfea_ranking should map to rfea_ranking.json."""
         key = ("rfea_ranking", "rfea_ranking.json")
         assert SYNC_MAPPING[key] == "rfea_ranking.json"
 
-    def test_chronojump_maps_to_chronojump_json(self):
-        """chronojump jump results should map to chronojump_jump_results.json."""
-        key = ("chronojump_jump_results", "chronojump_jump_results.json")
-        assert SYNC_MAPPING[key] == "chronojump_jump_results.json"
+    def test_chronojump_source_specific_export_is_retired(self):
+        assert not any(key[0] == "chronojump_jump_results" for key in SYNC_MAPPING)
+
+    def test_jump_types_maps_to_jump_types_json(self):
+        key = ("jump_types", "jump_types.json")
+        assert SYNC_MAPPING[key] == "jump_types.json"
 
 
 class TestExportSyncFlowRun:
@@ -95,6 +95,8 @@ class TestExportSyncFlowRun:
                 "adr_encoder.json",
                 "adr_jumping.json",
                 "chronojump_jump_results.json",
+                "jump_results.json",
+                "jump_types.json",
                 "rfea_ranking.json",
             ],
         )
@@ -107,8 +109,8 @@ class TestExportSyncFlowRun:
         assert "athletes" in results
         assert "sprint_trials" in results
         assert "adr/encoder_sessions" in results
-        assert "adr/jumping_sessions" in results
-        assert "chronojump_jump_results" in results
+        assert "jump_results" in results
+        assert "jump_types" in results
         assert "rfea_ranking" in results
 
     def test_fails_when_source_dir_missing(self, tmp_path, monkeypatch):
@@ -136,6 +138,8 @@ class TestExportSyncFlowRun:
                 "adr_encoder.json",
                 "adr_jumping.json",
                 "chronojump_jump_results.json",
+                "jump_results.json",
+                "jump_types.json",
                 "rfea_ranking.json",
             ],
         )
@@ -151,8 +155,8 @@ class TestExportSyncFlowRun:
                 "athletes",
                 "sprint_trials",
                 "adr/encoder_sessions",
-                "adr/jumping_sessions",
-                "chronojump_jump_results",
+                "jump_results",
+                "jump_types",
                 "rfea_ranking",
             ]
 
@@ -324,7 +328,7 @@ class TestExportSyncFlowRun:
         monkeypatch.setattr(export_sync, "AthletesFlow", lambda: FakeFlow("athletes"))
         monkeypatch.setattr(export_sync, "SprintTrialsFlow", lambda: FakeFlow("sprint_trials"))
         monkeypatch.setattr(export_sync, "AdrFlow", lambda: FakeFlow("adr"))
-        monkeypatch.setattr(export_sync, "ChronojumpFlow", lambda: FakeFlow("chronojump"))
+        monkeypatch.setattr(export_sync, "JumpsFlow", lambda: FakeFlow("jumps"))
         monkeypatch.setattr(export_sync, "RfeaRankingFlow", lambda: FakeFlow("rfea_ranking"))
 
         ExportSyncFlow()._refresh_gold_exports(profile="real")
@@ -353,7 +357,7 @@ class TestExportSyncFlowRun:
             (
                 "adr",
                 {
-                    "collections": ["encoder_sessions", "jumping_sessions"],
+                    "collections": ["encoder_sessions"],
                     "layers": ["gold"],
                     "export": True,
                     "export_profile": "real",
@@ -362,9 +366,8 @@ class TestExportSyncFlowRun:
                 },
             ),
             (
-                "chronojump",
+                "jumps",
                 {
-                    "layers": ["gold"],
                     "export": True,
                     "export_profile": "real",
                     "emit_metrics": False,

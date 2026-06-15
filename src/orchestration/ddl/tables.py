@@ -171,6 +171,12 @@ SILVER_TABLES: dict[str, str] = {
         exercise_id    INT,
         _updated_at    TIMESTAMP NOT NULL
     """,
+    "silver.jump_type_mappings": """
+        accepted_value STRING,
+        is_default     BOOLEAN,
+        jump_type_id   INT,
+        _updated_at    TIMESTAMP NOT NULL
+    """,
     "silver.chronojump_person_sessions": """
         source_person_session_id INT,
         source_person_id         INT,
@@ -290,22 +296,6 @@ GOLD_TABLES: dict[str, str] = {
         exercise_id    INT,
         athlete_id     INT
     """,
-    "gold.adr_jumping_sessions": """
-        session_id       STRING,
-        session_name     STRING,
-        test_date        TIMESTAMP,
-        index            INT,
-        jump_type        STRING,
-        flight_time_ms   DOUBLE,
-        height_cm        DOUBLE,
-        contact_time_ms  DOUBLE,
-        rsi              DOUBLE,
-        box_height_cm    DOUBLE,
-        load             DOUBLE,
-        exercise         STRING,
-        exercise_id      STRING,
-        athlete_id       INT
-    """,
     "gold.adr_progress": """
         _doc_id            STRING,
         current_1rm        DOUBLE,
@@ -360,67 +350,49 @@ GOLD_TABLES: dict[str, str] = {
         city              STRING,
         event_date        DATE
     """,
-    "gold.chronojump_jump_results": """
-        source_event_id    INT,
-        event_kind         STRING,
-        source_person_id   INT,
-        _athlete_name      STRING,
-        source_session_id  INT,
-        session_name       STRING,
-        session_date       DATE,
-        test_date          DATE,
-        test_year          INT,
-        season             STRING,
-        jump_type          STRING,
-        type_description   STRING,
-        flight_time        DOUBLE,
-        contact_time       DOUBLE,
-        max_flight_time    DOUBLE,
-        max_contact_time   DOUBLE,
-        avg_flight_time    DOUBLE,
-        avg_contact_time   DOUBLE,
-        fall               DOUBLE,
-        weight             DOUBLE,
-        body_weight_kg     DOUBLE,
-        extra_weight_kg    DOUBLE,
-        jump_height_m      DOUBLE,
-        jump_height_cm     DOUBLE,
-        initial_speed_ms   DOUBLE,
-        q_index            DOUBLE,
-        dj_index           DOUBLE,
-        reactive_strength_index DOUBLE,
+    "gold.jump_types": """
+        jump_type_id     INT,
+        name             STRING,
+        variant          STRING,
+        description      STRING,
+        description_long STRING
+    """,
+    "gold.jump_results": """
+        jump_id               STRING,
+        athlete_id            INT,
+        source_system         STRING,
+        source_record_id      STRING,
+        session_id            STRING,
+        session_name          STRING,
+        date                  TIMESTAMP,
+        jump_type_id           INT,
+        series_jump_number    INT,
+        flight_time           DOUBLE,
+        contact_time          DOUBLE,
+        jump_height_cm        DOUBLE,
+        rsi                   DOUBLE,
+        body_weight_kg        DOUBLE,
+        extra_weight_kg       DOUBLE,
+        extra_weight_percent  DOUBLE,
+        initial_speed_ms      DOUBLE,
+        q_index               DOUBLE,
+        dj_index              DOUBLE,
         dynamic_rebound_index DOUBLE,
-        stiffness          DOUBLE,
-        jump_power_w       DOUBLE,
-        jump_power_formula STRING,
-        reactive_bosco_power_w DOUBLE,
+        stiffness             DOUBLE,
+        jump_power_w          DOUBLE,
+        jump_power_formula    STRING,
         normalized_power_w_kg DOUBLE,
-        normalized_reactive_bosco_power_w_kg DOUBLE,
-        session_attempt_number INT,
-        session_attempt_count  INT,
-        session_max_jump_height_cm DOUBLE,
-        session_min_jump_height_cm DOUBLE,
-        session_avg_jump_height_cm DOUBLE,
-        session_max_normalized_power_w_kg DOUBLE,
-        session_min_normalized_power_w_kg DOUBLE,
-        session_avg_normalized_power_w_kg DOUBLE,
-        session_max_reactive_strength_index DOUBLE,
-        session_min_reactive_strength_index DOUBLE,
-        session_avg_reactive_strength_index DOUBLE,
-        season_to_date_max_jump_height_cm DOUBLE,
-        season_to_date_min_jump_height_cm DOUBLE,
-        season_to_date_max_normalized_power_w_kg DOUBLE,
-        season_to_date_min_normalized_power_w_kg DOUBLE,
-        season_to_date_max_reactive_strength_index DOUBLE,
-        season_to_date_min_reactive_strength_index DOUBLE,
-        jumps              INT,
-        total_time         DOUBLE,
-        angle              DOUBLE,
-        angle_string       STRING,
-        simulated          INT,
-        test_datetime      TIMESTAMP,
-        source_description STRING,
-        athlete_id         INT
+        box_height_cm         DOUBLE,
+        fall_height_cm        DOUBLE,
+        series_id             INT,
+        series_jump_count     INT,
+        series_total_time     DOUBLE,
+        series_avg_flight_time DOUBLE,
+        series_max_flight_time DOUBLE,
+        series_avg_contact_time DOUBLE,
+        series_max_contact_time DOUBLE,
+        series_reactive_bosco_power_w DOUBLE,
+        series_normalized_reactive_bosco_power_w_kg DOUBLE
     """,
 }
 
@@ -428,3 +400,12 @@ GOLD_TABLES: dict[str, str] = {
 def all_tables() -> dict[str, str]:
     """Return SILVER_TABLES | GOLD_TABLES merged."""
     return {**SILVER_TABLES, **GOLD_TABLES}
+
+
+def table_schema(table: str) -> list[tuple[str, str]]:
+    """Return ordered Spark column types from a registered table DDL."""
+    return [
+        (parts[0], parts[1].lower())
+        for line in all_tables()[table].splitlines()
+        if (parts := line.strip().rstrip(",").split())
+    ]
