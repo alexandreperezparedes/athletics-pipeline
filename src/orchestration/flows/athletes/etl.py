@@ -51,12 +51,12 @@ class AthletesFlow(BaseFlow):
         return RfeaRankingFlow()
 
     @staticmethod
-    def _chronojump_factory():
+    def _jump_results_factory():
         try:
-            from ..chronojump.etl import ChronojumpFlow
+            from ..jump_results.etl import JumpResultsFlow
         except Exception:
-            from src.orchestration.flows.chronojump.etl import ChronojumpFlow  # type: ignore
-        return ChronojumpFlow()
+            from src.orchestration.flows.jump_results.etl import JumpResultsFlow  # type: ignore
+        return JumpResultsFlow()
 
     def __init__(self) -> None:
         super().__init__()
@@ -224,7 +224,9 @@ AthletesFlow.dependants = [
     Dependant(
         AthletesFlow._rfea_ranking_factory, triggered_by_layer="silver", layers_to_run=["gold"]
     ),
-    Dependant(AthletesFlow._chronojump_factory, triggered_by_layer="silver", layers_to_run=["gold"]),
+    Dependant(
+        AthletesFlow._jump_results_factory, triggered_by_layer="silver", layers_to_run=["gold"]
+    ),
 ]
 
 

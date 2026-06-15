@@ -4,6 +4,7 @@ import pytest
 
 from src.orchestration.flows.jump_results.etl import (
     CANONICAL_COLUMNS,
+    JumpResultsFlow,
     _canonicalize_adr as _canonicalize_adr_impl,
     _canonicalize_chronojump as _canonicalize_chronojump_impl,
     _validate_jump_results,
@@ -365,3 +366,21 @@ def test_validation_rejects_duplicate_physical_jump_ids(spark):
 
     with pytest.raises(ValueError, match="duplicate jump_id"):
         _validate_jump_results(source)
+
+
+def test_jump_results_accepts_cascade_arguments(monkeypatch):
+    class FakeDataFrame:
+        def isEmpty(self):
+            return False
+
+    flow = JumpResultsFlow()
+    monkeypatch.setattr(flow, "task_gold", lambda: FakeDataFrame())
+    monkeypatch.setattr(
+        flow,
+        "publish_run_summary",
+        lambda **kwargs: None,
+    )
+
+    result = flow.run(layers=["gold"], dependencies=False, emit_metrics=False)
+
+    assert isinstance(result["gold"], FakeDataFrame)

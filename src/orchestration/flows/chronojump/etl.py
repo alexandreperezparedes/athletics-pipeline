@@ -11,6 +11,7 @@ import pyspark.sql.functions as sf
 from loguru import logger
 from pyspark.errors import AnalysisException
 from pyspark.sql import DataFrame, Window
+from pyspark.sql.types import StructType
 
 from ....connectors.sinks.delta import DeltaSink
 from ....connectors.sources.sqlite import SQLiteConnector
@@ -378,7 +379,7 @@ class ChronojumpFlow(BaseFlow):
     def _ensure_columns(df: DataFrame, columns: list[str]) -> DataFrame:
         for column in columns:
             if column not in df.columns:
-                df = df.withColumn(column, sf.lit(None))
+                df = df.withColumn(column, sf.lit(None).cast("string"))
         return df
 
     def _current_rows(self, source_table: str) -> DataFrame:
@@ -387,7 +388,11 @@ class ChronojumpFlow(BaseFlow):
         if not full_batch:
             raise ValueError("Chronojump Silver requires a successful full load first")
         spec = CHRONOJUMP_ENTITIES[source_table]
-        df = config.get_spark().table(f"bronze.{spec.bronze_table}")
+        spark = config.get_spark()
+        bronze_table = f"bronze.{spec.bronze_table}"
+        if not spark.catalog.tableExists(bronze_table):
+            return spark.createDataFrame([], StructType([]))
+        df = spark.table(bronze_table)
         baseline = df.filter(sf.col("_ingest_batch_id") == sf.lit(full_batch))
         incremental = df.filter(
             (sf.col("_ingest_mode") == sf.lit("incremental"))

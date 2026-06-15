@@ -65,6 +65,18 @@ class _FakeSparkCatalog:
         return self.tables[name]
 
 
+class _FakeCatalog:
+    def tableExists(self, name):
+        return False
+
+
+class _FakeSparkWithoutBronze:
+    catalog = _FakeCatalog()
+
+    def createDataFrame(self, records, schema):
+        return records, schema
+
+
 class _FakeLookupStep:
     should_raise = False
 
@@ -161,6 +173,40 @@ def test_incremental_load_requires_prior_full_baseline(monkeypatch, tmp_path):
 
     with pytest.raises(ValueError, match="full"):
         ChronojumpFlow()._ingest(str(source), "snapshot_file", "incremental")
+
+
+def test_current_rows_returns_empty_dataframe_when_source_table_had_no_rows(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setattr(chronojump_etl.config, "get_spark", lambda: _FakeSparkWithoutBronze())
+    monkeypatch.setattr(chronojump_etl, "_state_path", lambda: tmp_path / "state.json")
+    (tmp_path / "state.json").write_text(
+        json.dumps(
+            {
+                "last_full_batch_id": "full-batch",
+                "last_full_ingested_at": "2026-01-01T00:00:00",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    records, schema = ChronojumpFlow()._current_rows("jumpRj")
+
+    assert records == []
+    assert schema.fields == []
+
+
+def test_ensure_columns_types_missing_source_columns_as_strings():
+    try:
+        spark = config.get_spark()
+    except Exception as exc:
+        pytest.skip(f"Spark is unavailable in this environment: {exc}")
+
+    source = spark.createDataFrame([], StructType([]))
+
+    result = ChronojumpFlow()._ensure_columns(source, ["description"])
+
+    assert isinstance(result.schema["description"].dataType, StringType)
 
 
 def test_cli_exposes_source_and_load_options(monkeypatch):

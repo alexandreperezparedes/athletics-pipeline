@@ -81,3 +81,41 @@ def test_adr_credentials_use_uppercase_env_only(monkeypatch):
     assert captured == [("encoder_sessions", "", "")]
     assert "adr_user" not in requested_keys
     assert "adr_password" not in requested_keys
+
+
+def test_encoder_gold_initializes_exercise_dimension_first(monkeypatch):
+    from src.orchestration.flows.adr import etl as adr_etl
+
+    calls = []
+
+    class FakeSpark:
+        def table(self, name):
+            calls.append(("table", name))
+            return _FakeDataFrame()
+
+    class FakeExercisesFlow:
+        def run(self, **kwargs):
+            calls.append(("exercises", kwargs))
+
+    monkeypatch.setattr(adr_etl, "ExercisesFlow", FakeExercisesFlow)
+    monkeypatch.setattr(adr_etl.config, "get_spark", lambda: FakeSpark())
+
+    flow = AdrFlow()
+    monkeypatch.setattr(
+        flow,
+        "task_gold",
+        lambda source, collection: calls.append(("gold", collection)) or source,
+    )
+
+    flow.run(
+        collections=["encoder_sessions"],
+        layers=["gold"],
+        emit_metrics=False,
+        dependencies=False,
+    )
+
+    assert calls == [
+        ("exercises", {"emit_metrics": False, "dependencies": False}),
+        ("table", "silver.adr_encoder_sessions"),
+        ("gold", "encoder_sessions"),
+    ]

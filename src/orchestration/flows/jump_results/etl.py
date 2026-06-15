@@ -156,7 +156,11 @@ class JumpResultsFlow(BaseFlow):
         export: bool = False,
         export_profile: Optional[str] = None,
         emit_metrics: bool = True,
+        layers: Optional[list[str]] = None,
+        dependencies: bool = False,
     ) -> dict[str, Any]:
+        if layers is not None and set(layers) != {"gold"}:
+            raise ValueError("Jump results only supports the Gold layer")
         gold = self.task_gold()
         if export and not gold.isEmpty():
             self.task_export(gold, export_profile)

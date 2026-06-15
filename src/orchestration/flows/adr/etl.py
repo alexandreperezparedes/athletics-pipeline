@@ -37,6 +37,7 @@ from ....connectors.sources.json import JsonConnector
 from ....connectors.sinks.delta import DeltaSink
 from ....connectors.sinks.json import JSONSink
 from ....utils.config import config
+from ..exercises.etl import ExercisesFlow
 
 
 BRONZE_BATCH_SIZE = 5000
@@ -170,6 +171,9 @@ class AdrFlow(BaseFlow):
 
         if export:
             logger.info(f"[adr] collections selected: {_collections}")
+
+        if "gold" in _layers and "encoder_sessions" in _collections:
+            ExercisesFlow().run(emit_metrics=False, dependencies=False)
 
         for collection in _collections:
             bronze_path = silver_df = gold_df = None
