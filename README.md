@@ -238,6 +238,28 @@ uv run python -m src.orchestration.flows export-sync --profile real
 
 If sync fails because exports are missing, run the ETL export step first.
 
+### Local website
+
+The bundled dashboard is a static site served from `website/`. Start it from the repository root:
+
+```powershell
+uv run python -m http.server 8000 --directory website
+```
+
+Then open:
+
+```text
+http://127.0.0.1:8000/Athletics%20Dashboard.html
+```
+
+If `uv` is not available in the current shell but the project virtual environment already exists, use:
+
+```powershell
+.\.venv\Scripts\python.exe -m http.server 8000 --directory website
+```
+
+After frontend changes, hard-refresh the browser with `Ctrl + F5` so cached JSX files are reloaded.
+
 ### Catalog DDL
 ```powershell
 uv run python -m src.orchestration.ddl              # create silver / gold databases
