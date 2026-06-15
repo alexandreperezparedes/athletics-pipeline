@@ -21,6 +21,7 @@ def test_prefect_yaml_has_expected_flow_deployments():
         "src.orchestration.prefect_deployments:adr_jumps",
         "src.orchestration.prefect_deployments:chronojump_jumps",
         "src.orchestration.prefect_deployments:jump_types",
+        "src.orchestration.prefect_deployments:exercises",
         "src.orchestration.prefect_deployments:jump_results",
         "src.orchestration.prefect_deployments:export_sync",
     }

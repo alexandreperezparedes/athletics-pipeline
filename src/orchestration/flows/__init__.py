@@ -36,6 +36,7 @@ from .rfea_ranking.etl import RfeaRankingFlow
 from .chronojump.etl import ChronojumpFlow
 from .jump_results.etl import JumpResultsFlow
 from .jumps.etl import AdrJumpsFlow, ChronojumpJumpsFlow, JumpTypesFlow, JumpsFlow
+from .exercises.etl import ExercisesFlow
 
 
 _REGISTRY: List[BaseFlow] = [
@@ -49,6 +50,7 @@ _REGISTRY: List[BaseFlow] = [
     ChronojumpJumpsFlow(),
     JumpTypesFlow(),
     JumpsFlow(),
+    ExercisesFlow(),
     ExportSyncFlow(),
 ]
 

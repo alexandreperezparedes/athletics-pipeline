@@ -172,6 +172,14 @@ deployments:
         active: false
 
   - name: local
+    entrypoint: src.orchestration.prefect_deployments:exercises
+    work_pool:
+      name: athletics-local
+      work_queue_name: default
+    parameters:
+      emit_metrics: true
+
+  - name: local
     entrypoint: src.orchestration.prefect_deployments:export_sync
     work_pool:
       name: athletics-local

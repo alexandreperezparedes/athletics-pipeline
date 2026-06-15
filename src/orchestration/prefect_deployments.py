@@ -20,6 +20,7 @@ from .flows import (
     ChronojumpJumpsFlow,
     JumpTypesFlow,
     JumpsFlow,
+    ExercisesFlow,
 )
 
 
@@ -239,6 +240,16 @@ def jumps(
     )
 
 
+def exercises(
+    emit_metrics: bool = True,
+    dependencies: bool = False,
+) -> Dict[str, Any]:
+    return ExercisesFlow().run(
+        emit_metrics=emit_metrics,
+        dependencies=dependencies,
+    )
+
+
 def export_sync(
     profile: Optional[str] = None,
     refresh: bool = False,
@@ -278,5 +289,6 @@ adr_jumps = _wrap_as_flow(adr_jumps, name="adr-jumps")
 chronojump_jumps = _wrap_as_flow(chronojump_jumps, name="chronojump-jumps")
 jump_types = _wrap_as_flow(jump_types, name="jump-types")
 jumps = _wrap_as_flow(jumps, name="jumps")
+exercises = _wrap_as_flow(exercises, name="exercises")
 export_sync = _wrap_as_flow(export_sync, name="export-sync")
 schema_evolution = _wrap_as_flow(schema_evolution, name="schema-evolution")
