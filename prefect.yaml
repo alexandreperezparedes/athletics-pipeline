@@ -186,6 +186,7 @@ deployments:
       work_queue_name: default
     parameters:
       profile: real
+      refresh: false
       emit_metrics: true
       dependencies: true
     schedules:

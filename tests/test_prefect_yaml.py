@@ -74,6 +74,17 @@ def test_rfea_schedule_is_weekly():
     assert rfea["schedules"][0]["cron"] == "0 6 * * 1"
 
 
+def test_export_sync_deployment_exposes_refresh_parameter():
+    data = _prefect_yaml()
+    export_sync = next(
+        deployment
+        for deployment in data["deployments"]
+        if deployment["entrypoint"].endswith(":export_sync")
+    )
+
+    assert export_sync["parameters"]["refresh"] is False
+
+
 def test_jumps_deployment_exposes_complete_pipeline_parameters():
     data = _prefect_yaml()
     jumps = next(
