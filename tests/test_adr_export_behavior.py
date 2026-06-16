@@ -10,6 +10,8 @@ class _FakeDataFrame:
 
 
 def test_adr_export_skips_unmapped_collections_and_summarizes(monkeypatch, tmp_path):
+    from src.orchestration.flows.adr import etl as adr_etl
+
     profile_root = tmp_path / "data" / "export" / "real"
     monkeypatch.setattr(
         config,
@@ -26,6 +28,22 @@ def test_adr_export_skips_unmapped_collections_and_summarizes(monkeypatch, tmp_p
     exported_paths = []
     messages = []
 
+    class FakeExercisesFlow:
+        def run(self, **kwargs):
+            assert kwargs == {
+                "export": True,
+                "export_profile": None,
+                "emit_metrics": False,
+                "dependencies": False,
+            }
+            exported_paths.append(str(profile_root / "exercises.json"))
+
+    class FakeSpark:
+        def table(self, _name):
+            return fake_df
+
+    monkeypatch.setattr(adr_etl, "ExercisesFlow", FakeExercisesFlow)
+    monkeypatch.setattr(adr_etl.config, "get_spark", lambda: FakeSpark())
     monkeypatch.setattr(flow, "task_silver", lambda collection, date: fake_df)
     monkeypatch.setattr(flow, "task_gold", lambda source, collection: fake_df)
     monkeypatch.setattr(
@@ -36,7 +54,10 @@ def test_adr_export_skips_unmapped_collections_and_summarizes(monkeypatch, tmp_p
 
     flow.run(collections=["encoder_sessions", "progress"], layers=["silver", "gold"], export=True)
 
-    assert exported_paths == [str(profile_root / "adr_encoder.json")]
+    assert exported_paths == [
+        str(profile_root / "exercises.json"),
+        str(profile_root / "adr_encoder.json"),
+    ]
     assert any("[progress] export skipped: no canonical export mapping" in message for message in messages)
     assert any("[adr] export summary: exported=['encoder_sessions'] skipped=['progress']" in message for message in messages)
 

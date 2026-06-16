@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import argparse
-from typing import Any
+from typing import Any, Optional
 
 import pyspark.sql.functions as sf
 from pyspark.sql import DataFrame, SparkSession
 
 from ....connectors.sinks.delta import DeltaSink
+from ....connectors.sinks.json import JSONSink
 from ....etl.dimensions import write_mapping_dimension
 from ....utils.config import config
-from ...core.base_flow import BaseFlow
+from ...core.base_flow import BaseFlow, EXPORT_FILENAMES
 
 
 EXERCISE_COLUMNS = ["exercise_id", "name", "device_type", "description"]
@@ -37,6 +38,46 @@ EXERCISE_CATALOG = [
         "is_default": False,
         "device_type": "Encoder",
         "description": "Encoder deep squat",
+    },
+    {
+        "exercise_id": 3,
+        "name": "Half squat",
+        "accepted_values": ["media sentadilla"],
+        "is_default": False,
+        "device_type": "Encoder",
+        "description": "Encoder half squat",
+    },
+    {
+        "exercise_id": 4,
+        "name": "Free exercise",
+        "accepted_values": ["ejercicio libre"],
+        "is_default": False,
+        "device_type": "Encoder",
+        "description": "Unclassified encoder exercise",
+    },
+    {
+        "exercise_id": 5,
+        "name": "Deadlift",
+        "accepted_values": ["peso muerto"],
+        "is_default": False,
+        "device_type": "Encoder",
+        "description": "Encoder deadlift",
+    },
+    {
+        "exercise_id": 6,
+        "name": "Hip thrust",
+        "accepted_values": [],
+        "is_default": False,
+        "device_type": "Encoder",
+        "description": "Encoder hip thrust",
+    },
+    {
+        "exercise_id": 7,
+        "name": "Bulgarian split squat",
+        "accepted_values": ["sentadilla búlgara"],
+        "is_default": False,
+        "device_type": "Encoder",
+        "description": "Encoder Bulgarian split squat",
     },
 ]
 
@@ -116,6 +157,8 @@ class ExercisesFlow(BaseFlow):
 
     def run(
         self,
+        export: bool = False,
+        export_profile: Optional[str] = None,
         emit_metrics: bool = True,
         dependencies: bool = False,
     ) -> dict[str, Any]:
@@ -124,17 +167,24 @@ class ExercisesFlow(BaseFlow):
         mappings = exercise_mapping_dataframe(spark)
         write_mapping_dimension(mappings, table="silver.exercise_mappings")
         DeltaSink().run(exercises, table="gold.exercises", mode="overwrite")
+        destination = None
+        if export:
+            destination = self.resolve_export_destination(
+                EXPORT_FILENAMES["exercises"], profile=export_profile
+            )
+            JSONSink().run(exercises, destination, partitions=None, format="json")
         self.publish_run_summary(
             title="exercises run summary",
-            details={"source": "canonical catalog"},
+            details={"source": "canonical catalog", "export": export},
             emit_metrics=emit_metrics,
         )
-        return {"silver": mappings, "gold": exercises}
+        return {"silver": mappings, "gold": exercises, "export": destination}
 
     def add_subparser(self, sub: Any) -> None:
         parser = sub.add_parser(self.name, help=self.help)
+        parser.add_argument("--export", action="store_true", default=False)
         parser.set_defaults(func=self._run_from_args)
 
     def _run_from_args(self, args: argparse.Namespace) -> int:
-        self.run()
+        self.run(export=args.export)
         return 0

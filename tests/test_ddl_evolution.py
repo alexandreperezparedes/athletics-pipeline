@@ -405,6 +405,28 @@ def test_gold_adr_encoder_sessions_migrates_to_exercise_foreign_key():
     ]
 
 
+def test_gold_exercises_migrates_identifier_to_int():
+    changes = evolution.MANUAL_CHANGES
+    positions = {change["id"]: index for index, change in enumerate(changes)}
+    exercise_changes = [
+        change for change in changes if change["table"] == "gold.exercises"
+    ]
+
+    assert any(
+        change["op"] == "cast_column"
+        and change["params"] == {
+            "column": "exercise_id",
+            "source_column": "name",
+            "target_type": "INT",
+            "expression": evolution.canonical_exercise_id_sql("{source_column}"),
+        }
+        for change in exercise_changes
+    )
+    assert positions["gold_exercises_set_tblproperties_column_mapping_v01"] < positions[
+        "gold_exercises_cast_exercise_id_to_int_v01"
+    ]
+
+
 def test_silver_metadata_dates_have_guarded_timestamp_casts_after_column_mapping():
     expected = {
         (table, "_updated_at")
@@ -501,6 +523,33 @@ def test_cast_column_migrates_valid_values_through_temporary_column(monkeypatch)
             "`date__evolution_timestamp` TO `date`"
         ),
     ]
+
+
+def test_cast_column_supports_validated_source_column(monkeypatch):
+    fake = _FakeSpark({"gold.exercises": ["exercise_id", "name"]})
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(
+        evolution,
+        "_live_column_meta",
+        lambda table: {
+            "exercise_id": {"type": "BIGINT", "nullable": False},
+            "name": {"type": "STRING", "nullable": False},
+        },
+    )
+
+    result = evolution._apply_cast_column(
+        "gold.exercises",
+        {
+            "column": "exercise_id",
+            "source_column": "name",
+            "target_type": "INT",
+            "expression": "try_cast({source_column} AS INT)",
+        },
+    )
+
+    assert result == "applied"
+    assert "`name`" in fake.sql_calls[0]
+    assert "`name`" in fake.sql_calls[2]
 
 
 def test_cast_column_skips_when_target_type_is_already_present(monkeypatch):

@@ -173,7 +173,10 @@ class AdrFlow(BaseFlow):
             logger.info(f"[adr] collections selected: {_collections}")
 
         if "gold" in _layers and "encoder_sessions" in _collections:
-            ExercisesFlow().run(emit_metrics=False, dependencies=False)
+            exercise_kwargs = {"emit_metrics": False, "dependencies": False}
+            if export:
+                exercise_kwargs.update({"export": True, "export_profile": export_profile})
+            ExercisesFlow().run(**exercise_kwargs)
 
         for collection in _collections:
             bronze_path = silver_df = gold_df = None

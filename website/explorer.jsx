@@ -5,7 +5,9 @@
 const DATASET_META = {
   sprint_trials_gold: { label: 'Sprint trials', description: 'Timing and split results' },
   adr_encoder_gold: { label: 'Encoder sessions', description: 'Strength encoder measurements' },
+  exercises_gold: { label: 'Exercises', description: 'Canonical exercise catalog' },
   jump_results_gold: { label: 'Jump results', description: 'Unified physical jump measurements' },
+  jump_types_gold: { label: 'Jump types', description: 'Canonical jump type catalog' },
   athletes_gold: { label: 'Athletes', description: 'Athlete roster and profiles' },
 };
 

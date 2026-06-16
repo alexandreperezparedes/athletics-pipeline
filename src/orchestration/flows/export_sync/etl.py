@@ -34,6 +34,7 @@ SYNC_MAPPING = {
     ("adr/encoder_sessions", EXPORT_FILENAMES["encoder_sessions"]): EXPORT_FILENAMES[
         "encoder_sessions"
     ],
+    ("exercises", EXPORT_FILENAMES["exercises"]): EXPORT_FILENAMES["exercises"],
     ("jump_results", EXPORT_FILENAMES["jump_results"]): EXPORT_FILENAMES["jump_results"],
     ("jump_types", EXPORT_FILENAMES["jump_types"]): EXPORT_FILENAMES["jump_types"],
     ("rfea_ranking", EXPORT_FILENAMES["rfea_ranking"]): EXPORT_FILENAMES["rfea_ranking"],

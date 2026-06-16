@@ -22,21 +22,29 @@ function DataProvider({ children }) {
       loadJson('./data/athletes.json'),
       loadJson('./data/sprint_trials.json'),
       loadJson('./data/adr_encoder.json'),
+      loadJson('./data/exercises.json'),
       loadOptionalJson('./data/jump_results.json'),
       loadOptionalJson('./data/jump_types.json'),
-    ]).then(([athletes, sprint, encoder, jumpResults, jumpTypes]) => {
+    ]).then(([athletes, sprint, encoder, exercises, jumpResults, jumpTypes]) => {
       const byAth = Object.fromEntries(athletes.flatMap((a) => [
         [`ATH-${String(a.id).padStart(3, '0')}`, a],
         [String(a.id), a],
       ]));
+      const exercisesById = Object.fromEntries(exercises.map((exercise) => [exercise.exercise_id, exercise]));
+      const resolvedEncoder = encoder.map((row) => ({
+        ...row,
+        exercise: exercisesById[row.exercise_id]?.name || row.exercise || 'Unknown',
+      }));
       const jumpTypesById = Object.fromEntries(jumpTypes.map((jumpType) => [jumpType.jump_type_id, jumpType]));
       setData({
         athletes,
         byAth,
+        exercisesById,
         jumpTypesById,
         tables: {
           sprint_trials_gold: sprint,
-          adr_encoder_gold: encoder,
+          adr_encoder_gold: resolvedEncoder,
+          exercises_gold: exercises,
           jump_results_gold: jumpResults,
           jump_types_gold: jumpTypes,
           athletes_gold: athletes,
@@ -919,11 +927,19 @@ const SCHEMAS = {
     athleteCol: 'athlete_id',
     cols: [
       ['session_id', 'string'], ['session_name', 'string'], ['test_date', 'timestamp'],
-      ['global_rep', 'integer'], ['set', 'integer'], ['rep', 'integer'],
-      ['set_rep_label', 'string'], ['vm', 'double'], ['vmp', 'double'], ['vmax', 'double'],
+      ['global_rep', 'integer'], ['set_rep_label', 'string'],
+      ['vm', 'double'], ['vmp', 'double'], ['vmax', 'double'],
       ['rom', 'double'], ['one_rm', 'double'], ['power', 'double'], ['load', 'double'],
       ['exercise', 'string'], ['fatigue', 'double'], ['pct_1rm', 'double'],
-      ['exercise_id', 'string'], ['athlete_id', 'string'],
+      ['exercise_id', 'integer'], ['athlete_id', 'integer'],
+    ],
+  },
+  exercises_gold: {
+    rows: 0,
+    keyMetrics: [],
+    cols: [
+      ['exercise_id', 'integer'], ['name', 'string'],
+      ['device_type', 'string'], ['description', 'string'],
     ],
   },
   jump_results_gold: {
@@ -996,8 +1012,8 @@ const METRIC_LABELS = {
   flight_time_ms: 'Flight time (ms)',
   contact_time_ms: 'Contact time (ms)',
   rsi: 'RSI',
-  jump_height_cm: 'Chronojump height (cm)',
-  jump_height_m: 'Chronojump height (m)',
+  jump_height_cm: 'Jump height (cm)',
+  jump_height_m: 'Jump height (m)',
   flight_time: 'Flight time (s)',
   contact_time: 'Contact time (s)',
   max_flight_time: 'Max flight time (s)',

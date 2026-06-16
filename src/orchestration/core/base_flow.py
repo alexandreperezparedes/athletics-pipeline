@@ -16,6 +16,7 @@ EXPORT_FILENAMES = {
     "athletes": "athletes.json",
     "sprint_trials": "sprint_trials.json",
     "encoder_sessions": "adr_encoder.json",
+    "exercises": "exercises.json",
     "rfea_ranking": "rfea_ranking.json",
     "jump_results": "jump_results.json",
     "jump_types": "jump_types.json",

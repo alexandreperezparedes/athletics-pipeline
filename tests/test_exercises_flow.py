@@ -101,6 +101,24 @@ def test_exercise_aliases_are_lowercase():
     )
 
 
+def test_exercise_catalog_covers_dashboard_encoder_values():
+    accepted_values = {
+        value
+        for exercise in EXERCISE_CATALOG
+        for value in [exercise["name"].lower(), *exercise["accepted_values"]]
+    }
+
+    assert {
+        "media sentadilla",
+        "sentadilla profunda",
+        "ejercicio libre",
+        "peso muerto",
+        "hip thrust",
+        "press de banca",
+        "sentadilla búlgara",
+    } <= accepted_values
+
+
 def test_exercise_mapping_rejects_invalid_catalog_when_created(monkeypatch):
     invalid_catalog = [dict(exercise, is_default=True) for exercise in EXERCISE_CATALOG]
     monkeypatch.setattr(exercises_etl, "EXERCISE_CATALOG", invalid_catalog)

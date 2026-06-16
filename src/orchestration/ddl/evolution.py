@@ -155,8 +155,9 @@ MANUAL_CHANGES: list[ManualChange] = [
         "op": "cast_column",
         "params": {
             "column": "exercise_id",
+            "source_column": "exercise",
             "target_type": "INT",
-            "expression": canonical_exercise_id_sql("exercise"),
+            "expression": canonical_exercise_id_sql("{source_column}"),
         },
     },
     {
@@ -164,6 +165,29 @@ MANUAL_CHANGES: list[ManualChange] = [
         "table": "gold.adr_encoder_sessions",
         "op": "drop_column",
         "params": {"column": "exercise"},
+    },
+    {
+        "id": "gold_exercises_set_tblproperties_column_mapping_v01",
+        "table": "gold.exercises",
+        "op": "set_tblproperties",
+        "params": {
+            "properties": {
+                "delta.columnMapping.mode": "name",
+                "delta.minReaderVersion": "2",
+                "delta.minWriterVersion": "5",
+            }
+        },
+    },
+    {
+        "id": "gold_exercises_cast_exercise_id_to_int_v01",
+        "table": "gold.exercises",
+        "op": "cast_column",
+        "params": {
+            "column": "exercise_id",
+            "source_column": "name",
+            "target_type": "INT",
+            "expression": canonical_exercise_id_sql("{source_column}"),
+        },
     },
     {
         "id": "silver_rfea_ranking_set_tblproperties_column_mapping_v01",
@@ -629,20 +653,28 @@ def _is_target_type(live_type: str | None, target_type: str) -> bool:
 
 def _apply_cast_column(table: str, params: Mapping[str, Any], dry_run: bool = False) -> str:
     column = str(params.get("column", "")).strip()
+    source_column = str(params.get("source_column", column)).strip()
     target_type = str(params.get("target_type", "")).strip().upper()
     expression_template = str(params.get("expression", "")).strip()
     if (
         not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", column)
+        or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", source_column)
         or not re.fullmatch(r"[A-Z][A-Z0-9_]*(?:\(\d+(?:,\s*\d+)?\))?", target_type)
-        or "{column}" not in expression_template
+        or (
+            "{column}" not in expression_template
+            and "{source_column}" not in expression_template
+        )
     ):
         logger.warning(f"Skip manual change (invalid cast params): {table}")
         return "warning"
 
     temporary = f"{column}__evolution_{target_type.lower()}"
     quoted_column = f"`{column}`"
+    quoted_source_column = f"`{source_column}`"
     quoted_temporary = f"`{temporary}`"
-    expression = expression_template.replace("{column}", quoted_column)
+    expression = expression_template.replace("{column}", quoted_column).replace(
+        "{source_column}", quoted_source_column
+    )
     live_meta = _live_column_meta(table)
 
     if column in live_meta and _is_target_type(live_meta[column]["type"], target_type):

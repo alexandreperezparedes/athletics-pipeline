@@ -49,6 +49,10 @@ class TestSyncMapping:
         key = ("adr/encoder_sessions", "adr_encoder.json")
         assert SYNC_MAPPING[key] == "adr_encoder.json"
 
+    def test_exercises_maps_to_exercises_json(self):
+        key = ("exercises", "exercises.json")
+        assert SYNC_MAPPING[key] == "exercises.json"
+
     def test_adr_jumping_export_is_retired(self):
         assert not any(key[0] == "adr/jumping_sessions" for key in SYNC_MAPPING)
 
@@ -93,6 +97,7 @@ class TestExportSyncFlowRun:
                 "athletes.json",
                 "sprint_trials.json",
                 "adr_encoder.json",
+                "exercises.json",
                 "adr_jumping.json",
                 "chronojump_jump_results.json",
                 "jump_results.json",
@@ -109,6 +114,7 @@ class TestExportSyncFlowRun:
         assert "athletes" in results
         assert "sprint_trials" in results
         assert "adr/encoder_sessions" in results
+        assert "exercises" in results
         assert "jump_results" in results
         assert "jump_types" in results
         assert "rfea_ranking" in results
@@ -136,6 +142,7 @@ class TestExportSyncFlowRun:
                 "athletes.json",
                 "sprint_trials.json",
                 "adr_encoder.json",
+                "exercises.json",
                 "adr_jumping.json",
                 "chronojump_jump_results.json",
                 "jump_results.json",
@@ -149,12 +156,13 @@ class TestExportSyncFlowRun:
         flow = ExportSyncFlow()
         results = flow.run(profile="sample")
 
-        assert len(results) == 6
+        assert len(results) == 7
         for entity_name in results:
             assert entity_name in [
                 "athletes",
                 "sprint_trials",
                 "adr/encoder_sessions",
+                "exercises",
                 "jump_results",
                 "jump_types",
                 "rfea_ranking",

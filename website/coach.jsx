@@ -75,6 +75,9 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
   const testTypeCol = primaryMetricTable === 'adr_encoder_gold' ? 'exercise'
                     : primaryMetricTable === 'jump_results_gold' ? '_jump_type_name'
                     : 'test_name';
+  const allTestTypeLabel = primaryMetricTable === 'jump_results_gold' ? 'All jumps'
+                         : primaryMetricTable === 'adr_encoder_gold' ? 'All exercises'
+                         : 'All tests';
   const isSprint = primaryMetricTable === 'sprint_trials_gold';
   const isEncoder = primaryMetricTable === 'adr_encoder_gold';
   const canFilterByLoad = isEncoder && metric !== 'load';
@@ -282,8 +285,8 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
     return { metric: m, points: rows.map((r) => ({ y: r[m] })), n: rows.length, last: rows.at(-1)[m], first: rows[0][m] };
   }).filter(Boolean);
   const focusExercises = [
-    { name: 'Media sentadilla', label: 'Squat' },
-    { name: 'Sentadilla profunda', label: '1/4 squat' },
+    { id: 3, name: 'Half squat', legacyName: 'Media sentadilla', label: 'Half squat' },
+    { id: 2, name: 'Deep squat', legacyName: 'Sentadilla profunda', label: 'Deep squat' },
   ];
   const sparkTiles = React.useMemo(() => sparkData.flatMap((s) => {
     const splitByExercise = ['vm', 'vmp', 'power'].includes(s.metric);
@@ -293,7 +296,10 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
     return focusExercises.map((exercise) => {
       const rows = (data.tables.adr_encoder_gold || [])
         .filter((r) => Number(r.athlete_id) === athleteNumericId)
-        .filter((r) => normalizeSearchText(r.exercise) === normalizeSearchText(exercise.name) && r[s.metric] != null)
+        .filter((r) => (
+          Number(r.exercise_id) === exercise.id
+          || normalizeSearchText(r.exercise) === normalizeSearchText(exercise.legacyName)
+        ) && r[s.metric] != null)
         .sort((a, b) => readableDateValue(a[SCHEMAS.adr_encoder_gold.timeCol]) - readableDateValue(b[SCHEMAS.adr_encoder_gold.timeCol]));
       const points = rows.map((r) => ({ y: Number(r[s.metric]) }));
       return {
@@ -488,7 +494,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
                 style={{ appearance: 'none', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 12, padding: '5px 24px 5px 10px', borderRadius: 6, fontFamily: 'inherit', cursor: 'pointer',
                   backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='5'><path fill='gray' d='M0 0h8L4 5z'/></svg>\")", backgroundRepeat: 'no-repeat', backgroundPosition: 'right 8px center' }}>
                 {testTypeOptions.map((value) => (
-                  <option key={value} value={value}>{value === 'all' ? `All ${testTypeCol.replace('_', ' ')}` : value}</option>
+                  <option key={value} value={value}>{value === 'all' ? allTestTypeLabel : value}</option>
                 ))}
               </select>
               {isSprint && (

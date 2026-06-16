@@ -14,6 +14,10 @@ def test_page_uses_component_level_responsive_layout():
     assert "@container app-view (max-width: 900px)" in HTML
 
 
+def test_dashboard_shell_cache_busts_coach_jsx_for_ui_changes():
+    assert 'src="coach.jsx?v=coach-ui-20260616"' in HTML
+
+
 def test_explorer_is_landscape_first_on_mobile():
     assert 'className="explorer-portrait-gate"' in EXPLORER
     assert "Rotate your phone" in EXPLORER
