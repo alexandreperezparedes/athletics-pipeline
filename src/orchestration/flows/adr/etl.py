@@ -1,9 +1,9 @@
 """
-ADR full ETL pipeline: Bronze → Silver → Gold.
+ADR encoder ETL pipeline: Bronze -> Silver -> Gold.
 
 Authenticates against the ``adr-encoder`` Firebase project, fetches every
-Firestore collection listed in ``ADR_STEPS``, then promotes each through
-the medallion stack.
+default non-jump Firestore collection listed in ``ADR_STEPS``, then promotes
+each through the medallion stack. Jumping sessions are owned by ``adr-jumps``.
 
 Usage
 -----
@@ -42,6 +42,7 @@ from ..exercises.etl import ExercisesFlow
 
 BRONZE_BATCH_SIZE = 5000
 TABLES_TO_NOT_PROMOTE = {"jumping_sessions"}
+DEFAULT_ADR_COLLECTIONS = ["encoder_sessions", "progress", "velocity_profiles"]
 
 
 def _entity_dir(collection: str) -> str:
@@ -57,7 +58,7 @@ def _read_bronze(collection: str, date: Optional[str] = None):
 
 class AdrFlow(BaseFlow):
     name = "adr"
-    help = "ADR medallion pipeline (Bronze -> Silver -> Gold)"
+    help = "ADR encoder/progress/profile pipeline (Bronze -> Silver -> Gold)"
 
     def __init__(self) -> None:
         super().__init__()
@@ -162,7 +163,7 @@ class AdrFlow(BaseFlow):
     ) -> Dict[str, Dict[str, Any]]:
         _user = user or os.environ.get("ADR_USER", "")
         _password = password or os.environ.get("ADR_PASSWORD", "")
-        _collections = collections or list(ADR_STEPS)
+        _collections = collections or list(DEFAULT_ADR_COLLECTIONS)
         _layers = set(layers or ALL_LAYERS)
 
         results: Dict[str, Dict[str, Any]] = {}

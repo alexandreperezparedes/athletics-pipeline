@@ -376,6 +376,7 @@ class TestExportSyncFlowRun:
             (
                 "jumps",
                 {
+                    "layers": ["gold"],
                     "export": True,
                     "export_profile": "real",
                     "emit_metrics": False,

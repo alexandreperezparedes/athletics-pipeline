@@ -215,6 +215,7 @@ def jump_types(
 
 
 def jumps(
+    layers: Optional[List[str]] = None,
     user: Optional[str] = None,
     password: Optional[str] = None,
     mode: str = "full",
@@ -227,6 +228,7 @@ def jumps(
     dependencies: bool = True,
 ) -> Dict[str, Any]:
     return JumpsFlow().run(
+        layers=layers,
         user=user,
         password=password,
         mode=mode,

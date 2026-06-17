@@ -95,6 +95,7 @@ def test_jumps_deployment_exposes_complete_pipeline_parameters():
     )
 
     assert set(jumps["parameters"]) == {
+        "layers",
         "user",
         "password",
         "mode",

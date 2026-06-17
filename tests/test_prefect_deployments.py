@@ -164,6 +164,7 @@ def test_jumps_entrypoint_passes_source_and_use_case_parameters(monkeypatch):
 
     _call_entrypoint(
         deployments.jumps,
+        layers=["gold"],
         mode="incremental",
         source_path="chronojump.db",
         user="adr-user",
@@ -173,6 +174,7 @@ def test_jumps_entrypoint_passes_source_and_use_case_parameters(monkeypatch):
     )
 
     assert calls[0]["export"] is True
+    assert calls[0]["layers"] == ["gold"]
     assert calls[0]["mode"] == "incremental"
     assert calls[0]["source_path"] == "chronojump.db"
     assert calls[0]["user"] == "adr-user"

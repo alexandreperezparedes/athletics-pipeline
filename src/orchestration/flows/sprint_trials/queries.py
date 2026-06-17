@@ -24,6 +24,7 @@ SPRINT_TRIALS_STEPS: dict = {
         ],
         "gold": [
             DeriveStep([
+                DerivedSpec("test_name", "CASE WHEN test_name IS NULL THEN NULL ELSE concat(upper(substr(trim(test_name), 1, 1)), lower(substr(trim(test_name), 2))) END"),
                 DerivedSpec("second_split_time",       "finish_time - split_time"),
                 DerivedSpec("first_segment_distance",  "split_distance - start_distance"),
                 DerivedSpec("second_segment_distance", "end_distance - split_distance"),

@@ -8,6 +8,7 @@ from ....connectors.sinks.json import JSONSink
 from ....etl.dimensions import write_mapping_dimension
 from ....utils.config import config
 from ...core.base_flow import BaseFlow, EXPORT_FILENAMES
+from ...core.base_flow import ALL_LAYERS
 from ..adr.etl import AdrFlow
 from ..chronojump.etl import ChronojumpFlow
 from ..jump_results.etl import JumpResultsFlow
@@ -42,10 +43,17 @@ class AdrJumpsFlow(BaseFlow):
         parser = sub.add_parser(self.name, help=self.help)
         parser.add_argument("--layer", dest="layers", nargs="+", choices=["bronze", "silver"])
         parser.add_argument("--date", default=None)
+        parser.add_argument("--user", default=None)
+        parser.add_argument("--password", default=None)
         parser.set_defaults(func=self._run_from_args)
 
     def _run_from_args(self, args: argparse.Namespace) -> int:
-        self.run(layers=args.layers, date=args.date)
+        self.run(
+            layers=args.layers,
+            date=args.date,
+            user=args.user,
+            password=args.password,
+        )
         return 0
 
 
@@ -80,6 +88,7 @@ class ChronojumpJumpsFlow(BaseFlow):
         parser.add_argument("--mode", default="full", choices=["full", "incremental"])
         parser.add_argument("--source-path", default=None)
         parser.add_argument("--source-strategy", default=None)
+        parser.add_argument("--date", default=None)
         parser.set_defaults(func=self._run_from_args)
 
     def _run_from_args(self, args: argparse.Namespace) -> int:
@@ -88,6 +97,7 @@ class ChronojumpJumpsFlow(BaseFlow):
             mode=args.mode,
             source_path=args.source_path,
             source_strategy=args.source_strategy,
+            date=args.date,
         )
         return 0
 
@@ -137,6 +147,7 @@ class JumpsFlow(BaseFlow):
 
     def run(
         self,
+        layers: Optional[list[str]] = None,
         user: Optional[str] = None,
         password: Optional[str] = None,
         mode: str = "full",
@@ -149,8 +160,13 @@ class JumpsFlow(BaseFlow):
         dependencies: bool = True,
     ) -> dict[str, Any]:
         results = {}
-        if dependencies:
+        selected_layers = set(layers or ALL_LAYERS)
+        source_layers = [layer for layer in ["bronze", "silver"] if layer in selected_layers]
+        build_gold_outputs = "gold" in selected_layers
+
+        if dependencies and source_layers:
             results["adr"] = AdrJumpsFlow().run(
+                layers=source_layers,
                 user=user,
                 password=password,
                 date=date,
@@ -158,6 +174,7 @@ class JumpsFlow(BaseFlow):
                 dependencies=False,
             )
             results["chronojump"] = ChronojumpJumpsFlow().run(
+                layers=source_layers,
                 mode=mode,
                 source_path=source_path,
                 source_strategy=source_strategy,
@@ -166,40 +183,51 @@ class JumpsFlow(BaseFlow):
                 dependencies=False,
             )
 
-        jump_types = JumpTypesFlow().run(
-            export=export,
-            export_profile=export_profile,
-            emit_metrics=emit_metrics,
-            dependencies=False,
-        )
-        jump_results = JumpResultsFlow().run(
-            export=export,
-            export_profile=export_profile,
-            emit_metrics=emit_metrics,
-        )
+        if build_gold_outputs:
+            jump_types = JumpTypesFlow().run(
+                export=export,
+                export_profile=export_profile,
+                emit_metrics=emit_metrics,
+                dependencies=False,
+            )
+            jump_results = JumpResultsFlow().run(
+                layers=["gold"],
+                export=export,
+                export_profile=export_profile,
+                emit_metrics=emit_metrics,
+            )
+            results["jump_types"] = jump_types
+            results["jump_results"] = jump_results
+
         self.publish_run_summary(
             title="jumps run summary",
-            details={"export": export},
+            details={"layers": sorted(selected_layers), "export": export},
             emit_metrics=emit_metrics,
         )
-        return {**results, "jump_types": jump_types, "jump_results": jump_results}
+        return results
 
     def add_subparser(self, sub: Any) -> None:
         parser = sub.add_parser(self.name, help=self.help)
+        parser.add_argument("--layer", dest="layers", nargs="+", choices=list(ALL_LAYERS), default=None)
         parser.add_argument("--date", default=None)
         parser.add_argument("--mode", default="full", choices=["full", "incremental"])
         parser.add_argument("--source-path", default=None)
         parser.add_argument("--source-strategy", default=None)
+        parser.add_argument("--user", default=None)
+        parser.add_argument("--password", default=None)
         parser.add_argument("--export", action="store_true", default=False)
         parser.add_argument("--no-dependencies", dest="dependencies", action="store_false", default=True)
         parser.set_defaults(func=self._run_from_args)
 
     def _run_from_args(self, args: argparse.Namespace) -> int:
         self.run(
+            layers=args.layers,
             date=args.date,
             mode=args.mode,
             source_path=args.source_path,
             source_strategy=args.source_strategy,
+            user=args.user,
+            password=args.password,
             export=args.export,
             dependencies=args.dependencies,
         )

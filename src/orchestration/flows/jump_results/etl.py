@@ -58,6 +58,7 @@ def _canonicalize_adr(
         .withColumn("source_system", sf.lit("ADR"))
         .withColumn("source_record_id", source_record_id)
         .withColumn("date", sf.col("test_date"))
+        .withColumn("series_jump_number", sf.col("index").cast("int"))
         .withColumn("flight_time", flight_time)
         .withColumn("contact_time", contact_time)
         .withColumn("jump_height_cm", sf.col("height_cm"))

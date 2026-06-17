@@ -50,14 +50,6 @@ class AthletesFlow(BaseFlow):
             from src.orchestration.flows.rfea_ranking.etl import RfeaRankingFlow  # type: ignore
         return RfeaRankingFlow()
 
-    @staticmethod
-    def _jump_results_factory():
-        try:
-            from ..jump_results.etl import JumpResultsFlow
-        except Exception:
-            from src.orchestration.flows.jump_results.etl import JumpResultsFlow  # type: ignore
-        return JumpResultsFlow()
-
     def __init__(self) -> None:
         super().__init__()
         self.task_bronze = self.make_task(self._ingest, task_name="athletes_bronze")
@@ -223,9 +215,6 @@ AthletesFlow.dependants = [
     Dependant(AthletesFlow._adr_factory, triggered_by_layer="silver", layers_to_run=["gold"]),
     Dependant(
         AthletesFlow._rfea_ranking_factory, triggered_by_layer="silver", layers_to_run=["gold"]
-    ),
-    Dependant(
-        AthletesFlow._jump_results_factory, triggered_by_layer="silver", layers_to_run=["gold"]
     ),
 ]
 

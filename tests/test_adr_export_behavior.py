@@ -104,6 +104,21 @@ def test_adr_credentials_use_uppercase_env_only(monkeypatch):
     assert "adr_password" not in requested_keys
 
 
+def test_adr_default_collections_exclude_jump_sessions(monkeypatch):
+    flow = AdrFlow()
+    captured = []
+
+    monkeypatch.setattr(
+        flow,
+        "task_bronze",
+        lambda collection, user, password: captured.append(collection),
+    )
+
+    flow.run(layers=["bronze"], emit_metrics=False, dependencies=False)
+
+    assert captured == ["encoder_sessions", "progress", "velocity_profiles"]
+
+
 def test_encoder_gold_initializes_exercise_dimension_first(monkeypatch):
     from src.orchestration.flows.adr import etl as adr_etl
 

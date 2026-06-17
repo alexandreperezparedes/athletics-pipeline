@@ -53,6 +53,26 @@ def test_jumps_flow_can_build_use_case_outputs_from_existing_silver(monkeypatch)
     assert set(result) == {"jump_types", "jump_results"}
 
 
+def test_jumps_flow_gold_layer_skips_source_ingestion(monkeypatch):
+    calls = []
+    _install_fake_children(monkeypatch, calls)
+
+    result = jumps.JumpsFlow().run(layers=["gold"], emit_metrics=False)
+
+    assert [name for name, _ in calls] == ["types", "results"]
+    assert set(result) == {"jump_types", "jump_results"}
+
+
+def test_jumps_flow_source_layers_skip_use_case_outputs(monkeypatch):
+    calls = []
+    _install_fake_children(monkeypatch, calls)
+
+    result = jumps.JumpsFlow().run(layers=["bronze", "silver"], emit_metrics=False)
+
+    assert [name for name, _ in calls] == ["adr", "chronojump"]
+    assert set(result) == {"adr", "chronojump"}
+
+
 def test_jump_types_flow_writes_one_shared_mapping(monkeypatch):
     writes = []
     monkeypatch.setattr(jumps.config, "get_spark", lambda: object())

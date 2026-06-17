@@ -13,8 +13,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 import argparse
 import re
+import shutil
 from difflib import SequenceMatcher
+from pathlib import Path
 from typing import Any, TypedDict
+from urllib.parse import unquote, urlparse
 
 from loguru import logger
 
@@ -138,6 +141,16 @@ MANUAL_CHANGES: list[ManualChange] = [
         },
     },
     {
+        "id": "gold_adr_encoder_sessions_drop_rebuild_incompatible_v03",
+        "table": "gold.adr_encoder_sessions",
+        "op": "drop_table_if_schema_mismatch",
+        "params": {
+            "column_types": {"exercise_id": "INT"},
+            "absent_columns": ["exercise"],
+            "delete_storage_path": True,
+        },
+    },
+    {
         "id": "gold_adr_encoder_sessions_set_tblproperties_column_mapping_v01",
         "table": "gold.adr_encoder_sessions",
         "op": "set_tblproperties",
@@ -165,6 +178,20 @@ MANUAL_CHANGES: list[ManualChange] = [
         "table": "gold.adr_encoder_sessions",
         "op": "drop_column",
         "params": {"column": "exercise"},
+    },
+    {
+        "id": "gold_adr_encoder_sessions_cast_exercise_id_long_to_int_v02",
+        "table": "gold.adr_encoder_sessions",
+        "op": "cast_column",
+        "params": {
+            "column": "exercise_id",
+            "target_type": "INT",
+            "expression": (
+                "CASE WHEN try_cast({column} AS INT) IS NOT NULL "
+                "THEN try_cast({column} AS INT) "
+                f"ELSE {canonical_exercise_id_sql('{column}')} END"
+            ),
+        },
     },
     {
         "id": "gold_exercises_set_tblproperties_column_mapping_v01",
@@ -648,7 +675,17 @@ def _is_target_type(live_type: str | None, target_type: str) -> bool:
     if live_type is None:
         return False
     normalized = live_type.upper().replace("TYPE()", "")
-    return normalized == target_type.upper()
+    aliases = {
+        "INTEGER": "INT",
+        "LONG": "BIGINT",
+        "BOOLEAN": "BOOLEAN",
+        "DOUBLE": "DOUBLE",
+        "FLOAT": "FLOAT",
+        "STRING": "STRING",
+        "TIMESTAMP": "TIMESTAMP",
+        "DATE": "DATE",
+    }
+    return aliases.get(normalized, normalized) == target_type.upper()
 
 
 def _apply_cast_column(table: str, params: Mapping[str, Any], dry_run: bool = False) -> str:
@@ -702,6 +739,13 @@ def _apply_cast_column(table: str, params: Mapping[str, Any], dry_run: bool = Fa
         )
         return "warning"
 
+    if source_column != column and source_column not in live_meta:
+        logger.warning(
+            f"Skip manual change (source column missing) on {table}: "
+            f"CAST COLUMN {column} TO {target_type} USING {source_column}"
+        )
+        return "warning"
+
     if temporary in live_meta and not _is_target_type(
         live_meta[temporary]["type"], target_type
     ):
@@ -752,13 +796,95 @@ def _apply_drop_table(table: str, dry_run: bool = False) -> str:
     return "applied"
 
 
+def _table_storage_path(table: str) -> Path:
+    schema, table_name = table.rsplit(".", 1) if "." in table else ("default", table)
+    warehouse_dir = spark.conf.get("spark.sql.warehouse.dir").rstrip("/")
+    parsed = urlparse(warehouse_dir)
+    if parsed.scheme == "file":
+        parsed_path = unquote(parsed.path)
+        if re.fullmatch(r"/[A-Za-z]:/.*", parsed_path):
+            parsed_path = parsed_path[1:]
+        base = Path(parsed_path)
+    else:
+        base = Path(warehouse_dir)
+    return base / schema / table_name
+
+
+def _delete_table_storage_path(table: str, dry_run: bool = False) -> str:
+    path = _table_storage_path(table)
+    action = f"DELETE STORAGE PATH {path}"
+    if dry_run:
+        logger.info(f"[DRY-RUN] Manual change on {table}: {action}")
+        return "planned"
+    if not path.exists():
+        logger.info(
+            f"Skip manual change (storage path already absent) on {table}: {path}"
+        )
+        return "skipped"
+    shutil.rmtree(path)
+    logger.info(f"Applied manual change on {table}: {action}")
+    return "applied"
+
+
+def _apply_drop_table_if_schema_mismatch(
+    table: str,
+    params: Mapping[str, Any],
+    dry_run: bool = False,
+) -> str:
+    column_types = params.get("column_types", {})
+    absent_columns = params.get("absent_columns", [])
+    valid_column_types = (
+        isinstance(column_types, Mapping)
+        and all(
+            isinstance(column, str)
+            and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", column)
+            and isinstance(target_type, str)
+            and re.fullmatch(
+                r"[A-Z][A-Z0-9_]*(?:\(\d+(?:,\s*\d+)?\))?",
+                target_type.strip().upper(),
+            )
+            for column, target_type in column_types.items()
+        )
+    )
+    valid_absent_columns = (
+        isinstance(absent_columns, list)
+        and all(
+            isinstance(column, str)
+            and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", column)
+            for column in absent_columns
+        )
+    )
+    if not valid_column_types or not valid_absent_columns:
+        logger.warning(f"Skip manual change (invalid drop mismatch params): {table}")
+        return "warning"
+
+    live_meta = _live_column_meta(table)
+    absent_match = all(column not in live_meta for column in absent_columns)
+    type_mismatch = any(
+        column not in live_meta
+        or not _is_target_type(live_meta[column]["type"], target_type)
+        for column, target_type in column_types.items()
+    )
+    if not absent_match or not type_mismatch:
+        logger.info(
+            f"Skip manual change (schema already compatible) on {table}: DROP TABLE"
+        )
+        return "skipped"
+
+    result = _apply_drop_table(table, dry_run=dry_run)
+    if result in {"applied", "planned"} and params.get("delete_storage_path") is True:
+        _delete_table_storage_path(table, dry_run=dry_run)
+    return result
+
+
 def _apply_manual_change(change: ManualChange, dry_run: bool = False) -> str:
     table = change["table"]
     op = change["op"]
-    if op == "drop_table":
+    if op in {"drop_table", "drop_table_if_schema_mismatch"}:
         if not spark.catalog.tableExists(table):
             logger.info(f"Skip manual change (already applied): {change['id']} ({table})")
             return "skipped"
+    if op == "drop_table":
         return _apply_drop_table(table, dry_run=dry_run)
 
     if not spark.catalog.tableExists(table):
@@ -775,6 +901,8 @@ def _apply_manual_change(change: ManualChange, dry_run: bool = False) -> str:
         return _apply_drop_column(table, params, dry_run=dry_run)
     if op == "cast_column":
         return _apply_cast_column(table, params, dry_run=dry_run)
+    if op == "drop_table_if_schema_mismatch":
+        return _apply_drop_table_if_schema_mismatch(table, params, dry_run=dry_run)
 
     logger.warning(f"Skip manual change (unsupported op): {change['id']} op={op}")
     return "warning"
@@ -875,7 +1003,16 @@ def run(dry_run: bool = False) -> EvolutionStats:
             else:
                 stats["warnings"] += 1
 
+        dropped_tables: set[str] = set()
         for change in MANUAL_CHANGES:
+            table = change["table"]
+            if table in dropped_tables:
+                logger.info(
+                    f"Skip manual change (table dropped in this run): {change['id']} ({table})"
+                )
+                stats["manual_skipped"] += 1
+                continue
+
             result = _apply_manual_change(change, dry_run=dry_run)
             if result == "applied":
                 stats["manual_applied"] += 1
@@ -885,6 +1022,11 @@ def run(dry_run: bool = False) -> EvolutionStats:
                 stats["manual_planned"] += 1
             else:
                 stats["warnings"] += 1
+            if (
+                result in {"applied", "planned"}
+                and change["op"] in {"drop_table", "drop_table_if_schema_mismatch"}
+            ):
+                dropped_tables.add(table)
     finally:
         logger.remove(sink_id)
 

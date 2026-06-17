@@ -88,6 +88,7 @@ def test_adr_adapter_converts_units_classification_and_stable_id(spark):
     assert first["source_system"] == "ADR"
     assert first["source_record_id"] == "jump:abc:4"
     assert len(first["session_id"]) == 32
+    assert first["series_jump_number"] == 4
     assert first["jump_type_id"] == 8
     assert "jump_type" not in first
     assert "variant" not in first

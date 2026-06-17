@@ -82,6 +82,7 @@ class ExportSyncFlow(BaseFlow):
         SprintTrialsFlow().run(**common_kwargs)
         AdrFlow().run(collections=["encoder_sessions"], **common_kwargs)
         JumpsFlow().run(
+            layers=["gold"],
             export=True,
             export_profile=profile,
             emit_metrics=False,

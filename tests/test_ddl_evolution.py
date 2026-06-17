@@ -19,9 +19,10 @@ class _FakeTable:
 
 
 class _FakeSpark:
-    def __init__(self, table_columns, invalid_count=0):
+    def __init__(self, table_columns, invalid_count=0, warehouse_dir=None):
         self._table_columns = table_columns
         self.catalog = _FakeCatalog(table_columns.keys())
+        self.conf = _FakeConf(warehouse_dir)
         self.sql_calls = []
         self.invalid_count = invalid_count
 
@@ -41,6 +42,16 @@ class _FakeSqlResult:
         return {"invalid_count": self.invalid_count}
 
 
+class _FakeConf:
+    def __init__(self, warehouse_dir):
+        self._warehouse_dir = warehouse_dir
+
+    def get(self, key):
+        if key != "spark.sql.warehouse.dir":
+            raise KeyError(key)
+        return self._warehouse_dir
+
+
 def test_drop_table_manual_change_is_idempotent(monkeypatch):
     fake = _FakeSpark({"gold.legacy": ["id"]})
     monkeypatch.setattr(evolution, "spark", fake)
@@ -56,6 +67,147 @@ def test_drop_table_manual_change_is_idempotent(monkeypatch):
 
     assert result == "applied"
     assert fake.sql_calls == ["DROP TABLE IF EXISTS gold.legacy"]
+
+
+def test_conditional_drop_table_only_applies_to_schema_mismatch(monkeypatch):
+    fake = _FakeSpark({"gold.adr_encoder_sessions": ["session_id", "exercise_id"]})
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(
+        evolution,
+        "_live_column_meta",
+        lambda table: {
+            "session_id": {"type": "STRING", "nullable": True},
+            "exercise_id": {"type": "STRING", "nullable": True},
+        },
+    )
+
+    result = evolution._apply_manual_change(
+        {
+            "id": "drop_broken_encoder_sessions",
+            "table": "gold.adr_encoder_sessions",
+            "op": "drop_table_if_schema_mismatch",
+            "params": {
+                "column_types": {"exercise_id": "INT"},
+                "absent_columns": ["exercise"],
+            },
+        }
+    )
+
+    assert result == "applied"
+    assert fake.sql_calls == ["DROP TABLE IF EXISTS gold.adr_encoder_sessions"]
+
+
+def test_conditional_drop_table_can_delete_stale_storage_path(monkeypatch, tmp_path):
+    warehouse_dir = tmp_path / "warehouse"
+    stale_table_path = warehouse_dir / "gold" / "adr_encoder_sessions"
+    stale_table_path.mkdir(parents=True)
+    (stale_table_path / "_delta_log").mkdir()
+    (stale_table_path / "part-00000.snappy.parquet").write_text("old")
+    fake = _FakeSpark(
+        {"gold.adr_encoder_sessions": ["session_id", "exercise_id"]},
+        warehouse_dir=str(warehouse_dir),
+    )
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(
+        evolution,
+        "_live_column_meta",
+        lambda table: {
+            "session_id": {"type": "STRING", "nullable": True},
+            "exercise_id": {"type": "STRING", "nullable": True},
+        },
+    )
+
+    result = evolution._apply_manual_change(
+        {
+            "id": "drop_broken_encoder_sessions",
+            "table": "gold.adr_encoder_sessions",
+            "op": "drop_table_if_schema_mismatch",
+            "params": {
+                "column_types": {"exercise_id": "INT"},
+                "absent_columns": ["exercise"],
+                "delete_storage_path": True,
+            },
+        }
+    )
+
+    assert result == "applied"
+    assert fake.sql_calls == ["DROP TABLE IF EXISTS gold.adr_encoder_sessions"]
+    assert not stale_table_path.exists()
+    assert (warehouse_dir / "gold").exists()
+
+
+def test_conditional_drop_table_skips_clean_schema(monkeypatch):
+    fake = _FakeSpark({"gold.adr_encoder_sessions": ["session_id", "exercise_id"]})
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(
+        evolution,
+        "_live_column_meta",
+        lambda table: {
+            "session_id": {"type": "STRING", "nullable": True},
+            "exercise_id": {"type": "IntegerType()", "nullable": True},
+        },
+    )
+
+    result = evolution._apply_manual_change(
+        {
+            "id": "drop_broken_encoder_sessions",
+            "table": "gold.adr_encoder_sessions",
+            "op": "drop_table_if_schema_mismatch",
+            "params": {
+                "column_types": {"exercise_id": "INT"},
+                "absent_columns": ["exercise"],
+            },
+        }
+    )
+
+    assert result == "skipped"
+    assert fake.sql_calls == []
+
+
+def test_evolution_skips_remaining_manual_changes_after_table_drop(monkeypatch):
+    fake = _FakeSpark({"gold.adr_encoder_sessions": ["session_id", "exercise_id"]})
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(evolution, "all_tables", lambda: {})
+    monkeypatch.setattr(
+        evolution,
+        "_live_column_meta",
+        lambda table: {
+            "session_id": {"type": "STRING", "nullable": True},
+            "exercise_id": {"type": "STRING", "nullable": True},
+        },
+    )
+    monkeypatch.setattr(
+        evolution,
+        "MANUAL_CHANGES",
+        [
+            {
+                "id": "drop_broken_encoder_sessions",
+                "table": "gold.adr_encoder_sessions",
+                "op": "drop_table_if_schema_mismatch",
+                "params": {
+                    "column_types": {"exercise_id": "INT"},
+                    "absent_columns": ["exercise"],
+                },
+            },
+            {
+                "id": "cast_after_drop",
+                "table": "gold.adr_encoder_sessions",
+                "op": "cast_column",
+                "params": {
+                    "column": "exercise_id",
+                    "target_type": "INT",
+                    "expression": "try_cast({column} AS INT)",
+                },
+            },
+        ],
+    )
+
+    stats = evolution.run(dry_run=False)
+
+    assert fake.sql_calls == ["DROP TABLE IF EXISTS gold.adr_encoder_sessions"]
+    assert stats["manual_applied"] == 1
+    assert stats["manual_skipped"] == 1
+    assert stats["warnings"] == 0
 
 
 def test_retired_adr_jump_table_has_drop_migration():
@@ -398,10 +550,26 @@ def test_gold_adr_encoder_sessions_migrates_to_exercise_foreign_key():
         for change in encoder_changes
     )
     assert positions[
+        "gold_adr_encoder_sessions_drop_rebuild_incompatible_v03"
+    ] < positions["gold_adr_encoder_sessions_set_tblproperties_column_mapping_v01"]
+    assert positions[
         "gold_adr_encoder_sessions_set_tblproperties_column_mapping_v01"
     ] < positions["gold_adr_encoder_sessions_cast_exercise_id_to_int_v01"]
     assert positions["gold_adr_encoder_sessions_cast_exercise_id_to_int_v01"] < positions[
         "gold_adr_encoder_sessions_drop_exercise_v01"
+    ]
+    assert positions["gold_adr_encoder_sessions_drop_exercise_v01"] < positions[
+        "gold_adr_encoder_sessions_cast_exercise_id_long_to_int_v02"
+    ]
+
+    recovery_cast = next(
+        change
+        for change in encoder_changes
+        if change["id"] == "gold_adr_encoder_sessions_cast_exercise_id_long_to_int_v02"
+    )
+    assert "try_cast({column} AS INT)" in recovery_cast["params"]["expression"]
+    assert evolution.canonical_exercise_id_sql("{column}") in recovery_cast["params"][
+        "expression"
     ]
 
 
@@ -550,6 +718,29 @@ def test_cast_column_supports_validated_source_column(monkeypatch):
     assert result == "applied"
     assert "`name`" in fake.sql_calls[0]
     assert "`name`" in fake.sql_calls[2]
+
+
+def test_cast_column_skips_when_validated_source_column_is_missing(monkeypatch):
+    fake = _FakeSpark({"gold.adr_encoder_sessions": ["exercise_id"]})
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(
+        evolution,
+        "_live_column_meta",
+        lambda table: {"exercise_id": {"type": "BIGINT", "nullable": False}},
+    )
+
+    result = evolution._apply_cast_column(
+        "gold.adr_encoder_sessions",
+        {
+            "column": "exercise_id",
+            "source_column": "exercise",
+            "target_type": "INT",
+            "expression": "try_cast({source_column} AS INT)",
+        },
+    )
+
+    assert result == "warning"
+    assert fake.sql_calls == []
 
 
 def test_cast_column_skips_when_target_type_is_already_present(monkeypatch):
