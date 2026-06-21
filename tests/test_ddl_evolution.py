@@ -164,6 +164,192 @@ def test_conditional_drop_table_skips_clean_schema(monkeypatch):
     assert fake.sql_calls == []
 
 
+def test_conditional_drop_table_without_exact_columns_preserves_legacy_predicate(
+    monkeypatch,
+):
+    fake = _FakeSpark(
+        {"gold.adr_encoder_sessions": ["session_id", "exercise_id", "exercise"]}
+    )
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(
+        evolution,
+        "_live_column_meta",
+        lambda table: {
+            "session_id": {"type": "STRING", "nullable": True},
+            "exercise_id": {"type": "IntegerType()", "nullable": True},
+            "exercise": {"type": "STRING", "nullable": True},
+        },
+    )
+
+    result = evolution._apply_manual_change(
+        {
+            "id": "drop_broken_encoder_sessions",
+            "table": "gold.adr_encoder_sessions",
+            "op": "drop_table_if_schema_mismatch",
+            "params": {
+                "column_types": {"exercise_id": "INT"},
+                "absent_columns": ["exercise"],
+            },
+        }
+    )
+
+    assert result == "skipped"
+    assert fake.sql_calls == []
+
+
+def test_conditional_drop_table_applies_when_forbidden_column_exists(monkeypatch):
+    fake = _FakeSpark({"gold.sprint_trials": ["trial_id", "velocity_split"]})
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(
+        evolution,
+        "_live_column_meta",
+        lambda table: {
+            "trial_id": {"type": "STRING", "nullable": True},
+            "velocity_split": {"type": "DOUBLE", "nullable": True},
+        },
+    )
+
+    result = evolution._apply_manual_change(
+        {
+            "id": "drop_broken_sprint_trials",
+            "table": "gold.sprint_trials",
+            "op": "drop_table_if_schema_mismatch",
+            "params": {
+                "column_types": {"trial_id": "STRING"},
+                "absent_columns": ["velocity_split"],
+                "exact_columns": ["trial_id"],
+            },
+        }
+    )
+
+    assert result == "applied"
+    assert fake.sql_calls == ["DROP TABLE IF EXISTS gold.sprint_trials"]
+
+
+def test_conditional_drop_table_applies_when_exact_schema_has_extra_column(monkeypatch):
+    fake = _FakeSpark(
+        {"gold.sprint_segments": ["segment_id", "trial_id", "unexpected_metric"]}
+    )
+    monkeypatch.setattr(evolution, "spark", fake)
+    monkeypatch.setattr(
+        evolution,
+        "_live_column_meta",
+        lambda table: {
+            "segment_id": {"type": "STRING", "nullable": True},
+            "trial_id": {"type": "STRING", "nullable": True},
+            "unexpected_metric": {"type": "DOUBLE", "nullable": True},
+        },
+    )
+
+    result = evolution._apply_manual_change(
+        {
+            "id": "drop_broken_sprint_segments",
+            "table": "gold.sprint_segments",
+            "op": "drop_table_if_schema_mismatch",
+            "params": {
+                "column_types": {
+                    "segment_id": "STRING",
+                    "trial_id": "STRING",
+                },
+                "absent_columns": [],
+                "exact_columns": ["segment_id", "trial_id"],
+            },
+        }
+    )
+
+    assert result == "applied"
+    assert fake.sql_calls == ["DROP TABLE IF EXISTS gold.sprint_segments"]
+
+
+def test_conditional_drop_table_rejects_invalid_exact_columns(monkeypatch):
+    fake = _FakeSpark({"gold.sprint_segments": ["segment_id"]})
+    monkeypatch.setattr(evolution, "spark", fake)
+
+    result = evolution._apply_manual_change(
+        {
+            "id": "drop_broken_sprint_segments",
+            "table": "gold.sprint_segments",
+            "op": "drop_table_if_schema_mismatch",
+            "params": {
+                "column_types": {"segment_id": "STRING"},
+                "absent_columns": [],
+                "exact_columns": ["segment-id"],
+            },
+        }
+    )
+
+    assert result == "warning"
+    assert fake.sql_calls == []
+
+
+def test_conditional_drop_table_rejects_non_string_exact_columns(monkeypatch):
+    fake = _FakeSpark({"gold.sprint_segments": ["segment_id"]})
+    monkeypatch.setattr(evolution, "spark", fake)
+
+    result = evolution._apply_manual_change(
+        {
+            "id": "drop_broken_sprint_segments",
+            "table": "gold.sprint_segments",
+            "op": "drop_table_if_schema_mismatch",
+            "params": {
+                "column_types": {"segment_id": "STRING"},
+                "absent_columns": [],
+                "exact_columns": [{}],
+            },
+        }
+    )
+
+    assert result == "warning"
+    assert fake.sql_calls == []
+
+
+def test_conditional_drop_table_rejects_exact_and_absent_column_overlap(monkeypatch):
+    fake = _FakeSpark({"gold.sprint_segments": ["segment_id"]})
+    monkeypatch.setattr(evolution, "spark", fake)
+
+    result = evolution._apply_manual_change(
+        {
+            "id": "drop_broken_sprint_segments",
+            "table": "gold.sprint_segments",
+            "op": "drop_table_if_schema_mismatch",
+            "params": {
+                "column_types": {"segment_id": "STRING"},
+                "absent_columns": ["segment_id"],
+                "exact_columns": ["segment_id"],
+            },
+        }
+    )
+
+    assert result == "warning"
+    assert fake.sql_calls == []
+
+
+def test_conditional_drop_table_rejects_typed_column_missing_from_exact_columns(
+    monkeypatch,
+):
+    fake = _FakeSpark({"gold.sprint_segments": ["segment_id"]})
+    monkeypatch.setattr(evolution, "spark", fake)
+
+    result = evolution._apply_manual_change(
+        {
+            "id": "drop_broken_sprint_segments",
+            "table": "gold.sprint_segments",
+            "op": "drop_table_if_schema_mismatch",
+            "params": {
+                "column_types": {
+                    "segment_id": "STRING",
+                    "trial_id": "STRING",
+                },
+                "absent_columns": [],
+                "exact_columns": ["segment_id"],
+            },
+        }
+    )
+
+    assert result == "warning"
+    assert fake.sql_calls == []
+
+
 def test_evolution_skips_remaining_manual_changes_after_table_drop(monkeypatch):
     fake = _FakeSpark({"gold.adr_encoder_sessions": ["session_id", "exercise_id"]})
     monkeypatch.setattr(evolution, "spark", fake)
@@ -495,7 +681,7 @@ def test_evolution_drops_duplicate_rfea_athlete_id_source(monkeypatch):
     assert stats["manual_skipped"] == 1
 
 
-def test_sprint_trial_dates_have_guarded_timestamp_casts():
+def test_silver_sprint_trial_date_has_guarded_timestamp_cast():
     casts = {
         (change["table"], change["params"]["column"]): change["params"]
         for change in evolution.MANUAL_CHANGES
@@ -503,7 +689,102 @@ def test_sprint_trial_dates_have_guarded_timestamp_casts():
     }
 
     assert casts[("silver.sprint_trials", "date")]["target_type"] == "TIMESTAMP"
-    assert casts[("gold.sprint_trials", "date")]["target_type"] == "TIMESTAMP"
+
+
+def test_gold_sprint_tables_have_destructive_schema_migrations():
+    changes = {
+        change["table"]: change
+        for change in evolution.MANUAL_CHANGES
+        if change["op"] == "drop_table_if_schema_mismatch"
+        and change["table"] in {"gold.sprint_trials", "gold.sprint_segments"}
+    }
+
+    assert changes["gold.sprint_trials"]["params"] == {
+        "column_types": {
+            "trial_id": "STRING",
+            "athlete_id": "INT",
+            "date": "TIMESTAMP",
+            "test_name": "STRING",
+            "start_distance": "DOUBLE",
+            "end_distance": "DOUBLE",
+            "checkpoint_count": "INT",
+        },
+        "absent_columns": [
+            "split_time",
+            "finish_time",
+            "split_distance",
+            "second_split_time",
+            "first_segment_distance",
+            "second_segment_distance",
+            "total_distance",
+            "velocity_split",
+            "velocity_finish",
+            "velocity_average",
+            "acceleration",
+            "split_ratio",
+            "velocity_gain",
+            "velocity_gain_pct",
+            "acceleration_from_rest_split",
+            "acceleration_from_rest_full",
+        ],
+        "exact_columns": [
+            "trial_id",
+            "athlete_id",
+            "date",
+            "test_name",
+            "start_distance",
+            "end_distance",
+            "checkpoint_count",
+        ],
+        "delete_storage_path": True,
+    }
+    assert changes["gold.sprint_segments"]["params"] == {
+        "column_types": {
+            "segment_id": "STRING",
+            "trial_id": "STRING",
+            "start_checkpoint_index": "INT",
+            "end_checkpoint_index": "INT",
+            "segment_index": "INT",
+            "start_distance": "DOUBLE",
+            "end_distance": "DOUBLE",
+            "segment_distance": "DOUBLE",
+            "segment_time": "DOUBLE",
+            "segment_type": "STRING",
+            "average_velocity": "DOUBLE",
+            "acceleration_from_rest": "DOUBLE",
+            "velocity_gain_previous": "DOUBLE",
+            "velocity_gain_previous_pct": "DOUBLE",
+            "velocity_gain_prior_average": "DOUBLE",
+            "is_adjacent": "BOOLEAN",
+            "is_full_trial": "BOOLEAN",
+        },
+        "absent_columns": [],
+        "exact_columns": [
+            "segment_id",
+            "trial_id",
+            "start_checkpoint_index",
+            "end_checkpoint_index",
+            "segment_index",
+            "start_distance",
+            "end_distance",
+            "segment_distance",
+            "segment_time",
+            "segment_type",
+            "average_velocity",
+            "acceleration_from_rest",
+            "velocity_gain_previous",
+            "velocity_gain_previous_pct",
+            "velocity_gain_prior_average",
+            "is_adjacent",
+            "is_full_trial",
+        ],
+        "delete_storage_path": True,
+    }
+    assert not any(
+        change["op"] == "cast_column"
+        and change["table"] in {"gold.sprint_trials", "gold.sprint_segments"}
+        for change in evolution.MANUAL_CHANGES
+    )
 
 
 def test_adr_progress_dates_have_guarded_timestamp_casts_after_column_mapping():

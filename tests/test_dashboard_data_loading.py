@@ -9,6 +9,14 @@ def test_dashboard_json_loads_bypass_browser_cache():
     assert "fetch(path, JSON_FETCH_OPTIONS)" in LIB_SOURCE
 
 
+def test_dashboard_loads_and_joins_sprint_trials_and_segments():
+    assert "loadJson('./data/sprint_trials.json')" in LIB_SOURCE
+    assert "loadOptionalJson('./data/sprint_segments.json')" in LIB_SOURCE
+    assert "sprintTrialsById" in LIB_SOURCE
+    assert "sprint_trials_gold: sprintTrials" in LIB_SOURCE
+    assert "sprint_segments_gold: resolvedSprintSegments" in LIB_SOURCE
+
+
 def test_dashboard_loads_one_canonical_jump_dataset():
     assert "loadOptionalJson('./data/jump_results.json')" in LIB_SOURCE
     assert "loadOptionalJson('./data/jump_types.json')" in LIB_SOURCE

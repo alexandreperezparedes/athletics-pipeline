@@ -22,6 +22,7 @@ from ....connectors.sinks.delta import DeltaSink
 from ....connectors.sinks.json import JSONSink
 from ....etl.raw_ingestor import RawFileIngestor
 from ....utils.config import config
+from .gold import build_sprint_gold
 
 # V1 comment pattern: "Name 70-71-150"
 _V1_COMMENT_PATTERN = r"^(.+?)[ \t]+([0-9]+)-([0-9]+)-([0-9]+)$"
@@ -235,25 +236,14 @@ class SprintTrialsFlow(BaseFlow):
         logger.info(f"[sprint_trials] Silver: {row_count} rows")
         return normalized
 
-    def _gold(self, df: Any) -> Any:
-        gold_steps = SPRINT_TRIALS_STEPS["sprint_trials"]["gold"]
-        try:
-            empty = df.isEmpty()
-        except Exception:
-            try:
-                empty = df.rdd.isEmpty()
-            except Exception:
-                empty = False
-
-        if empty:
-            logger.warning("[sprint_trials] Silver is empty — skipping Gold.")
-            return df
-        for step in gold_steps:
+    def _gold(self, df: Any) -> Dict[str, Any]:
+        for step in SPRINT_TRIALS_STEPS["sprint_trials"]["gold"]:
             df = step.run(df, "sprint_trials")
-        row_count = df.count()
-        DeltaSink().run(df, table="gold.sprint_trials", mode="overwrite")
-        logger.info(f"[sprint_trials] Gold: {row_count} rows")
-        return df
+        trials, segments = build_sprint_gold(df)
+        DeltaSink().run(trials, table="gold.sprint_trials", mode="overwrite")
+        DeltaSink().run(segments, table="gold.sprint_segments", mode="overwrite")
+        logger.info("[sprint_trials] Gold trial and segment tables overwritten")
+        return {"trials": trials, "segments": segments}
 
     def _export_gold(
         self,
@@ -291,12 +281,17 @@ class SprintTrialsFlow(BaseFlow):
             source = config.get_spark().table("silver.sprint_trials")
             gold_df = self.task_gold(source)
 
-        if (
-            export
-            and gold_df is not None
-            and not getattr(gold_df, "isEmpty", lambda: gold_df.rdd.isEmpty())()
-        ):
-            self.task_export(gold_df, EXPORT_FILENAMES["sprint_trials"], export_profile)
+        if export and gold_df is not None:
+            for key, filename_key in (
+                ("trials", "sprint_trials"),
+                ("segments", "sprint_segments"),
+            ):
+                export_df = gold_df[key]
+                self.task_export(
+                    export_df,
+                    EXPORT_FILENAMES[filename_key],
+                    export_profile,
+                )
 
         logger.info(f"[sprint_trials] layers {sorted(_layers)} complete")
         self.publish_run_summary(

@@ -36,7 +36,52 @@ def test_silver_tables_no_ingest_timestamp():
 
 def test_sprint_trials_date_is_timestamp_in_silver_and_gold():
     assert "date           TIMESTAMP" in SILVER_TABLES["silver.sprint_trials"]
-    assert "date                          TIMESTAMP" in GOLD_TABLES["gold.sprint_trials"]
+    assert ("date", "timestamp") in table_schema("gold.sprint_trials")
+
+
+def test_sprint_trial_contracts():
+    assert table_schema("silver.sprint_trials") == [
+        ("date", "timestamp"),
+        ("split_time", "double"),
+        ("finish_time", "double"),
+        ("athlete_name", "string"),
+        ("test_name", "string"),
+        ("start_distance", "double"),
+        ("split_distance", "double"),
+        ("end_distance", "double"),
+        ("_updated_at", "timestamp"),
+    ]
+    assert table_schema("gold.sprint_trials") == [
+        ("trial_id", "string"),
+        ("athlete_id", "int"),
+        ("date", "timestamp"),
+        ("test_name", "string"),
+        ("start_distance", "double"),
+        ("end_distance", "double"),
+        ("checkpoint_count", "int"),
+    ]
+
+
+def test_gold_sprint_segments_contract():
+    assert table_schema("gold.sprint_segments") == [
+        ("segment_id", "string"),
+        ("trial_id", "string"),
+        ("start_checkpoint_index", "int"),
+        ("end_checkpoint_index", "int"),
+        ("segment_index", "int"),
+        ("start_distance", "double"),
+        ("end_distance", "double"),
+        ("segment_distance", "double"),
+        ("segment_time", "double"),
+        ("segment_type", "string"),
+        ("average_velocity", "double"),
+        ("acceleration_from_rest", "double"),
+        ("velocity_gain_previous", "double"),
+        ("velocity_gain_previous_pct", "double"),
+        ("velocity_gain_prior_average", "double"),
+        ("is_adjacent", "boolean"),
+        ("is_full_trial", "boolean"),
+    ]
 
 
 def test_adr_progress_record_date_is_timestamp_in_silver_and_gold():

@@ -31,6 +31,9 @@ from ....utils.config import config
 SYNC_MAPPING = {
     ("athletes", EXPORT_FILENAMES["athletes"]): EXPORT_FILENAMES["athletes"],
     ("sprint_trials", EXPORT_FILENAMES["sprint_trials"]): EXPORT_FILENAMES["sprint_trials"],
+    ("sprint_segments", EXPORT_FILENAMES["sprint_segments"]): EXPORT_FILENAMES[
+        "sprint_segments"
+    ],
     ("adr/encoder_sessions", EXPORT_FILENAMES["encoder_sessions"]): EXPORT_FILENAMES[
         "encoder_sessions"
     ],

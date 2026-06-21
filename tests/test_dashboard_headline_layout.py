@@ -14,7 +14,7 @@ def test_adr_headline_metrics_follow_the_general_metrics_in_one_responsive_grid(
 
 
 def test_mean_propulsive_velocity_is_split_by_focus_exercise():
-    assert "'finish_time', 'velocity_finish', 'vm', 'vmp', 'power'" in COACH_SOURCE
+    assert "'segment_time', 'average_velocity', 'vm', 'vmp', 'power'" in COACH_SOURCE
     assert "const splitByExercise = ['vm', 'vmp', 'power'].includes(s.metric);" in COACH_SOURCE
     assert "legacyName: 'Media sentadilla'" in COACH_SOURCE
     assert "legacyName: 'Sentadilla profunda'" in COACH_SOURCE
