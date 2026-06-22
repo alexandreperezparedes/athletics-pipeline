@@ -15,7 +15,7 @@ def test_page_uses_component_level_responsive_layout():
 
 
 def test_dashboard_shell_cache_busts_coach_jsx_for_ui_changes():
-    assert 'src="coach.jsx?v=coach-ui-20260616"' in HTML
+    assert 'src="coach.jsx?v=coach-ui-20260622"' in HTML
 
 
 def test_explorer_is_landscape_first_on_mobile():

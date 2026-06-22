@@ -129,6 +129,15 @@ const fmt = {
 };
 
 // ── Stats helpers ───────────────────────────────────────────────────────────
+function formatSprintDistanceRange(row) {
+  if (row?.start_distance == null || row?.end_distance == null) return '';
+  const start = Number(row?.start_distance);
+  const end = Number(row?.end_distance);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return '';
+  const formatDistance = (value) => Number(value.toFixed(2)).toString();
+  return `Distance: ${formatDistance(start)} m → ${formatDistance(end)} m`;
+}
+
 function normalizeSearchText(value) {
   return String(value || '')
     .trim()
@@ -1074,5 +1083,5 @@ const lowerIsBetter = (k) => /^(segment_time|finish_time|split_time|second_split
 
 Object.assign(window, {
   DataProvider, useData, fmt, stats, Sparkline, TrendChart, MultiMetricTrendChart, PowerLoadTrendChart, Histogram, Stat,
-  SCHEMAS, METRIC_LABELS, labelFor, lowerIsBetter,
+  SCHEMAS, METRIC_LABELS, labelFor, lowerIsBetter, formatSprintDistanceRange,
 });

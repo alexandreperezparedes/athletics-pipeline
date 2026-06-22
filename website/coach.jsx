@@ -22,6 +22,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
   const [range, setRange] = React.useState('all'); // 30d, 90d, all
   const [testType, setTestType] = React.useState('all');
   const [distanceFilter, setDistanceFilter] = React.useState('all');
+  const [sprintScope, setSprintScope] = React.useState('all');
   const [segmentType, setSegmentType] = React.useState('all');
   const [loadFilter, setLoadFilter] = React.useState('all');
   const [xScaleMode, setXScaleMode] = React.useState('sequence');
@@ -172,6 +173,9 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
     if (isSprint && distanceFilter !== 'all') {
       rows = rows.filter((r) => String(r.segment_distance) === distanceFilter);
     }
+    if (isSprint && sprintScope !== 'all') {
+      rows = rows.filter((r) => sprintScope === 'full' ? r.is_full_trial : !r.is_full_trial);
+    }
     if (isSprint && segmentType !== 'all') {
       rows = rows.filter((r) => r.segment_type === segmentType);
     }
@@ -187,7 +191,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
       }
     }
     return rows.slice().sort((a, b) => readableDateValue(a[timeCol]) - readableDateValue(b[timeCol]));
-  }, [allRows, athleteNumericId, testType, testTypeCol, isSprint, distanceFilter, segmentType, canFilterByLoad, loadFilter, range, timeCol]);
+  }, [allRows, athleteNumericId, testType, testTypeCol, isSprint, distanceFilter, sprintScope, segmentType, canFilterByLoad, loadFilter, range, timeCol]);
 
   // Series for the trend chart
   const series = athRows
@@ -197,6 +201,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
       y: r._metric_value,
       source: r._metric_source,
       detail: [
+        formatSprintDistanceRange(r),
         r.exercise || r._jump_type_name || r.test_name || r.session_name || '',
         r.load != null ? `${fmt.num(r.load, 1)} kg` : '',
       ].filter(Boolean).join(' | '),
@@ -212,11 +217,11 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
   const std = stats.std(values);
   const totalAcrossAll = allRows.filter((r) => Number(r.athlete_id) === athleteNumericId).length;
   const selectedBenchmarkRows = React.useMemo(() => comparableMetricRows(allRows, {
-    testType, testTypeCol, isSprint, distanceFilter, segmentType, canFilterByLoad, loadFilter, range,
-  }), [allRows, testType, testTypeCol, isSprint, distanceFilter, segmentType, canFilterByLoad, loadFilter, range]);
+    testType, testTypeCol, isSprint, distanceFilter, sprintScope, segmentType, canFilterByLoad, loadFilter, range,
+  }), [allRows, testType, testTypeCol, isSprint, distanceFilter, sprintScope, segmentType, canFilterByLoad, loadFilter, range]);
   const allTimeBenchmarkRows = React.useMemo(() => comparableMetricRows(allRows, {
-    testType, testTypeCol, isSprint, distanceFilter, segmentType, canFilterByLoad, loadFilter, range: 'all',
-  }), [allRows, testType, testTypeCol, isSprint, distanceFilter, segmentType, canFilterByLoad, loadFilter]);
+    testType, testTypeCol, isSprint, distanceFilter, sprintScope, segmentType, canFilterByLoad, loadFilter, range: 'all',
+  }), [allRows, testType, testTypeCol, isSprint, distanceFilter, sprintScope, segmentType, canFilterByLoad, loadFilter]);
   const sameGenderBest = React.useMemo(() => {
     const gender = normalizedGender(ath?.gender || ath?.gender_short);
     return bestMetricRow(selectedBenchmarkRows.filter((r) => {
@@ -368,7 +373,9 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
     const items = [];
     Object.entries(data.tables).forEach(([table, rows]) => {
       if (table === 'athletes_gold') return;
-      const tc = SCHEMAS[table].timeCol;
+      const schema = SCHEMAS[table];
+      if (!schema?.timeCol || !schema.keyMetrics.length) return;
+      const tc = schema.timeCol;
       rows.filter((r) => Number(r.athlete_id) === athleteNumericId).forEach((r) => {
         if (readableDateValue(r[tc]) == null) return;
         items.push({ table, date: r[tc], row: r });
@@ -503,6 +510,13 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
               </select>
               {isSprint && (
                 <>
+                  <select value={sprintScope} onChange={(e) => setSprintScope(e.target.value)}
+                    style={{ appearance: 'none', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 12, padding: '5px 24px 5px 10px', borderRadius: 6, fontFamily: 'inherit', cursor: 'pointer',
+                      backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='5'><path fill='gray' d='M0 0h8L4 5z'/></svg>\")", backgroundRepeat: 'no-repeat', backgroundPosition: 'right 8px center' }}>
+                    <option value="all">All intervals</option>
+                    <option value="full">Full tests</option>
+                    <option value="segments">Segments</option>
+                  </select>
                   <select value={distanceFilter} onChange={(e) => setDistanceFilter(e.target.value)}
                     style={{ appearance: 'none', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 12, padding: '5px 24px 5px 10px', borderRadius: 6, fontFamily: 'inherit', cursor: 'pointer',
                       backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='5'><path fill='gray' d='M0 0h8L4 5z'/></svg>\")", backgroundRepeat: 'no-repeat', backgroundPosition: 'right 8px center' }}>
@@ -1006,7 +1020,7 @@ function sourceLabel(table) {
   })[table] || table.replace('_gold', '').replaceAll('_', ' ');
 }
 
-function comparableMetricRows(rows, { testType, testTypeCol, isSprint, distanceFilter, segmentType, canFilterByLoad, loadFilter, range }) {
+function comparableMetricRows(rows, { testType, testTypeCol, isSprint, distanceFilter, sprintScope, segmentType, canFilterByLoad, loadFilter, range }) {
   let out = rows
     .map((r) => ({ ...r, _metric_time: metricTime(r) }))
     .filter((r) => r._metric_value != null && readableDateValue(r._metric_time) != null);
@@ -1015,6 +1029,9 @@ function comparableMetricRows(rows, { testType, testTypeCol, isSprint, distanceF
   }
   if (isSprint && distanceFilter !== 'all') {
     out = out.filter((r) => String(r.segment_distance) === distanceFilter);
+  }
+  if (isSprint && sprintScope !== 'all') {
+    out = out.filter((r) => sprintScope === 'full' ? r.is_full_trial : !r.is_full_trial);
   }
   if (isSprint && segmentType !== 'all') {
     out = out.filter((r) => r.segment_type === segmentType);

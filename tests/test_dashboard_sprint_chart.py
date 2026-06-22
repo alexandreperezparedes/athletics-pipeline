@@ -22,6 +22,10 @@ def test_sprint_analysis_uses_segment_metrics():
 def test_sprint_comparability_filters_distance_type_and_protocol():
     assert "primaryMetricTable === 'sprint_segments_gold'" in COACH_SOURCE
     assert "r.segment_distance" in COACH_SOURCE
+    assert "sprintScope" in COACH_SOURCE
+    assert "r.is_full_trial" in COACH_SOURCE
+    assert '>Full tests</option>' in COACH_SOURCE
+    assert '>Segments</option>' in COACH_SOURCE
     assert "segmentType" in COACH_SOURCE
     assert "r.segment_type" in COACH_SOURCE
     assert '>Standing</option>' in COACH_SOURCE
@@ -41,3 +45,11 @@ def test_sprint_segment_schema_exposes_joined_context_and_metrics():
         "['average_velocity', 'double']",
     ):
         assert column in schema
+
+
+def test_sprint_tooltips_show_start_and_end_distance():
+    assert "formatSprintDistanceRange" in LIB_SOURCE
+    assert "row?.start_distance == null || row?.end_distance == null" in LIB_SOURCE
+    assert "start_distance" in LIB_SOURCE
+    assert "end_distance" in LIB_SOURCE
+    assert "Distance:" in LIB_SOURCE
