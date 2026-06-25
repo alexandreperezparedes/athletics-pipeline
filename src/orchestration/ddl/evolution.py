@@ -269,6 +269,97 @@ MANUAL_CHANGES: list[ManualChange] = [
         },
     },
     {
+        "id": "gold_sprint_trials_drop_rebuild_incompatible_v01",
+        "table": "gold.sprint_trials",
+        "op": "drop_table_if_schema_mismatch",
+        "params": {
+            "column_types": {
+                "trial_id": "STRING",
+                "athlete_id": "INT",
+                "date": "TIMESTAMP",
+                "test_name": "STRING",
+                "start_distance": "DOUBLE",
+                "end_distance": "DOUBLE",
+                "checkpoint_count": "INT",
+            },
+            "absent_columns": [
+                "split_time",
+                "finish_time",
+                "split_distance",
+                "second_split_time",
+                "first_segment_distance",
+                "second_segment_distance",
+                "total_distance",
+                "velocity_split",
+                "velocity_finish",
+                "velocity_average",
+                "acceleration",
+                "split_ratio",
+                "velocity_gain",
+                "velocity_gain_pct",
+                "acceleration_from_rest_split",
+                "acceleration_from_rest_full",
+            ],
+            "exact_columns": [
+                "trial_id",
+                "athlete_id",
+                "date",
+                "test_name",
+                "start_distance",
+                "end_distance",
+                "checkpoint_count",
+            ],
+            "delete_storage_path": True,
+        },
+    },
+    {
+        "id": "gold_sprint_segments_drop_rebuild_incompatible_v01",
+        "table": "gold.sprint_segments",
+        "op": "drop_table_if_schema_mismatch",
+        "params": {
+            "column_types": {
+                "segment_id": "STRING",
+                "trial_id": "STRING",
+                "start_checkpoint_index": "INT",
+                "end_checkpoint_index": "INT",
+                "segment_index": "INT",
+                "start_distance": "DOUBLE",
+                "end_distance": "DOUBLE",
+                "segment_distance": "DOUBLE",
+                "segment_time": "DOUBLE",
+                "segment_type": "STRING",
+                "average_velocity": "DOUBLE",
+                "acceleration_from_rest": "DOUBLE",
+                "velocity_gain_previous": "DOUBLE",
+                "velocity_gain_previous_pct": "DOUBLE",
+                "velocity_gain_prior_average": "DOUBLE",
+                "is_adjacent": "BOOLEAN",
+                "is_full_trial": "BOOLEAN",
+            },
+            "absent_columns": [],
+            "exact_columns": [
+                "segment_id",
+                "trial_id",
+                "start_checkpoint_index",
+                "end_checkpoint_index",
+                "segment_index",
+                "start_distance",
+                "end_distance",
+                "segment_distance",
+                "segment_time",
+                "segment_type",
+                "average_velocity",
+                "acceleration_from_rest",
+                "velocity_gain_previous",
+                "velocity_gain_previous_pct",
+                "velocity_gain_prior_average",
+                "is_adjacent",
+                "is_full_trial",
+            ],
+            "delete_storage_path": True,
+        },
+    },
+    {
         "id": "gold_sprint_trials_set_tblproperties_column_mapping_v01",
         "table": "gold.sprint_trials",
         "op": "set_tblproperties",
@@ -278,22 +369,6 @@ MANUAL_CHANGES: list[ManualChange] = [
                 "delta.minReaderVersion": "2",
                 "delta.minWriterVersion": "5",
             }
-        },
-    },
-    {
-        "id": "gold_sprint_trials_cast_date_to_timestamp_v01",
-        "table": "gold.sprint_trials",
-        "op": "cast_column",
-        "params": {
-            "column": "date",
-            "target_type": "TIMESTAMP",
-            "expression": (
-                "coalesce("
-                "try_to_timestamp({column}, 'yyyy/MM/dd HH:mm:ss'), "
-                "try_to_timestamp({column}, 'yyyy/MM/dd'), "
-                "try_cast({column} AS TIMESTAMP)"
-                ")"
-            ),
         },
     },
 ]
@@ -833,6 +908,8 @@ def _apply_drop_table_if_schema_mismatch(
 ) -> str:
     column_types = params.get("column_types", {})
     absent_columns = params.get("absent_columns", [])
+    has_exact_columns = "exact_columns" in params
+    exact_columns = params.get("exact_columns")
     valid_column_types = (
         isinstance(column_types, Mapping)
         and all(
@@ -854,7 +931,31 @@ def _apply_drop_table_if_schema_mismatch(
             for column in absent_columns
         )
     )
-    if not valid_column_types or not valid_absent_columns:
+    valid_exact_columns = (
+        not has_exact_columns
+        or (
+            isinstance(exact_columns, list)
+            and all(
+                isinstance(column, str)
+                and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", column)
+                for column in exact_columns
+            )
+            and len(exact_columns) == len(set(exact_columns))
+        )
+    )
+    if (
+        not valid_column_types
+        or not valid_absent_columns
+        or not valid_exact_columns
+    ):
+        logger.warning(f"Skip manual change (invalid drop mismatch params): {table}")
+        return "warning"
+
+    exact_column_set = set(exact_columns) if has_exact_columns else set()
+    if has_exact_columns and (
+        exact_column_set.intersection(absent_columns)
+        or not set(column_types).issubset(exact_column_set)
+    ):
         logger.warning(f"Skip manual change (invalid drop mismatch params): {table}")
         return "warning"
 
@@ -865,7 +966,16 @@ def _apply_drop_table_if_schema_mismatch(
         or not _is_target_type(live_meta[column]["type"], target_type)
         for column, target_type in column_types.items()
     )
-    if not absent_match or not type_mismatch:
+    if has_exact_columns:
+        schema_compatible = (
+            absent_match
+            and set(live_meta) == exact_column_set
+            and not type_mismatch
+        )
+    else:
+        schema_compatible = not absent_match or not type_mismatch
+
+    if schema_compatible:
         logger.info(
             f"Skip manual change (schema already compatible) on {table}: DROP TABLE"
         )

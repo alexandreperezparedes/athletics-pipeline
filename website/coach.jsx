@@ -4,8 +4,8 @@
 
 const METRIC_GROUPS = {
   sprint: [
-    'finish_time', 'split_time', 'second_split_time', 'velocity_split', 'velocity_finish',
-    'velocity_average', 'acceleration', 'velocity_gain_pct', 'acceleration_from_rest_split',
+    'segment_time', 'average_velocity', 'acceleration_from_rest',
+    'velocity_gain_previous', 'velocity_gain_previous_pct', 'velocity_gain_prior_average',
   ],
   encoder: ['vm', 'vmp', 'vmax', 'power', 'load', 'pct_1rm', 'fatigue'],
   jumping: [
@@ -18,10 +18,13 @@ const METRIC_ALIASES = {};
 function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
   const data = useData();
   const [athleteId, setAthleteId] = React.useState('ATH-001');
-  const [metric, setMetric] = React.useState('finish_time');
+  const [metric, setMetric] = React.useState('average_velocity');
   const [range, setRange] = React.useState('all'); // 30d, 90d, all
   const [testType, setTestType] = React.useState('all');
   const [distanceFilter, setDistanceFilter] = React.useState('all');
+  const [sprintScope, setSprintScope] = React.useState('all');
+  const [segmentType, setSegmentType] = React.useState('all');
+  const [comparisonGroup, setComparisonGroup] = React.useState('test');
   const [loadFilter, setLoadFilter] = React.useState('all');
   const [xScaleMode, setXScaleMode] = React.useState('sequence');
   const [showInactive, setShowInactive] = React.useState(false);
@@ -44,7 +47,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
     );
     return selected.length ? selected : metricSourceOptions.map((option) => option.table);
   }, [metricSources, metricSourceOptions]);
-  const primaryMetricTable = activeMetricSources[0] || metricSourceOptions[0]?.table || 'sprint_trials_gold';
+  const primaryMetricTable = activeMetricSources[0] || metricSourceOptions[0]?.table || 'sprint_segments_gold';
 
   React.useEffect(() => {
     setMetricSources(metricSourceOptions.map((option) => option.table));
@@ -78,10 +81,10 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
   const allTestTypeLabel = primaryMetricTable === 'jump_results_gold' ? 'All jumps'
                          : primaryMetricTable === 'adr_encoder_gold' ? 'All exercises'
                          : 'All tests';
-  const isSprint = primaryMetricTable === 'sprint_trials_gold';
+  const isSprint = primaryMetricTable === 'sprint_segments_gold';
   const isEncoder = primaryMetricTable === 'adr_encoder_gold';
   const canFilterByLoad = isEncoder && metric !== 'load';
-  const showSprintTimesChart = isSprint && metric === 'finish_time';
+  const showSprintTimesChart = false;
   const showVelocityFatigueChart = isEncoder && ['vm', 'vmp', 'vmax', 'fatigue'].includes(metric);
   const showPowerLoadChart = isEncoder && metric === 'power';
 
@@ -127,7 +130,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
     allRows
       .filter((r) => Number(r.athlete_id) === athleteNumericId)
       .forEach((r) => {
-        if (r.total_distance != null && !Number.isNaN(Number(r.total_distance))) vals.add(Number(r.total_distance));
+        if (r.segment_distance != null && !Number.isNaN(Number(r.segment_distance))) vals.add(Number(r.segment_distance));
       });
     return ['all', ...Array.from(vals).sort((a, b) => a - b).map((v) => String(v))];
   }, [isSprint, allRows, athleteNumericId]);
@@ -155,7 +158,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
   React.useEffect(() => {
     if (!metricOptions.includes(metric)) {
       const canonical = canonicalMetric(metric);
-      setMetric(metricOptions.includes(canonical) ? canonical : metricOptions[0] || firstAvailableMetric || 'finish_time');
+      setMetric(metricOptions.includes(canonical) ? canonical : metricOptions[0] || firstAvailableMetric || 'average_velocity');
     }
   }, [metricOptions, metric, firstAvailableMetric]);
 
@@ -169,7 +172,13 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
       rows = rows.filter((r) => String(r[testTypeCol] || '') === testType);
     }
     if (isSprint && distanceFilter !== 'all') {
-      rows = rows.filter((r) => String(r.total_distance) === distanceFilter);
+      rows = rows.filter((r) => String(r.segment_distance) === distanceFilter);
+    }
+    if (isSprint && sprintScope !== 'all') {
+      rows = rows.filter((r) => sprintScope === 'full' ? r.is_full_trial : !r.is_full_trial);
+    }
+    if (isSprint && segmentType !== 'all') {
+      rows = rows.filter((r) => r.segment_type === segmentType);
     }
     if (canFilterByLoad && loadFilter !== 'all') {
       rows = rows.filter((r) => Number(r.load) === Number(loadFilter));
@@ -183,7 +192,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
       }
     }
     return rows.slice().sort((a, b) => readableDateValue(a[timeCol]) - readableDateValue(b[timeCol]));
-  }, [allRows, athleteNumericId, testType, testTypeCol, isSprint, distanceFilter, canFilterByLoad, loadFilter, range, timeCol]);
+  }, [allRows, athleteNumericId, testType, testTypeCol, isSprint, distanceFilter, sprintScope, segmentType, canFilterByLoad, loadFilter, range, timeCol]);
 
   // Series for the trend chart
   const series = athRows
@@ -193,6 +202,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
       y: r._metric_value,
       source: r._metric_source,
       detail: [
+        formatSprintDistanceRange(r),
         r.exercise || r._jump_type_name || r.test_name || r.session_name || '',
         r.load != null ? `${fmt.num(r.load, 1)} kg` : '',
       ].filter(Boolean).join(' | '),
@@ -208,11 +218,11 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
   const std = stats.std(values);
   const totalAcrossAll = allRows.filter((r) => Number(r.athlete_id) === athleteNumericId).length;
   const selectedBenchmarkRows = React.useMemo(() => comparableMetricRows(allRows, {
-    testType, testTypeCol, isSprint, distanceFilter, canFilterByLoad, loadFilter, range,
-  }), [allRows, testType, testTypeCol, isSprint, distanceFilter, canFilterByLoad, loadFilter, range]);
+    testType, testTypeCol, isSprint, distanceFilter, sprintScope, segmentType, canFilterByLoad, loadFilter, range,
+  }), [allRows, testType, testTypeCol, isSprint, distanceFilter, sprintScope, segmentType, canFilterByLoad, loadFilter, range]);
   const allTimeBenchmarkRows = React.useMemo(() => comparableMetricRows(allRows, {
-    testType, testTypeCol, isSprint, distanceFilter, canFilterByLoad, loadFilter, range: 'all',
-  }), [allRows, testType, testTypeCol, isSprint, distanceFilter, canFilterByLoad, loadFilter]);
+    testType, testTypeCol, isSprint, distanceFilter, sprintScope, segmentType, canFilterByLoad, loadFilter, range: 'all',
+  }), [allRows, testType, testTypeCol, isSprint, distanceFilter, sprintScope, segmentType, canFilterByLoad, loadFilter]);
   const sameGenderBest = React.useMemo(() => {
     const gender = normalizedGender(ath?.gender || ath?.gender_short);
     return bestMetricRow(selectedBenchmarkRows.filter((r) => {
@@ -272,7 +282,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
   }, []);
 
   // Other key metrics for compact sparkline strip
-  const otherMetrics = ['finish_time', 'velocity_finish', 'vm', 'vmp', 'power', 'jump_height_cm', 'normalized_power_w_kg', 'rsi'];
+  const otherMetrics = ['segment_time', 'average_velocity', 'vm', 'vmp', 'power', 'jump_height_cm', 'normalized_power_w_kg', 'rsi'];
   const sparkData = otherMetrics.map((m) => {
     let table;
     for (const [t, s] of Object.entries(SCHEMAS)) if (s.keyMetrics.includes(m)) { table = t; break; }
@@ -364,7 +374,9 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
     const items = [];
     Object.entries(data.tables).forEach(([table, rows]) => {
       if (table === 'athletes_gold') return;
-      const tc = SCHEMAS[table].timeCol;
+      const schema = SCHEMAS[table];
+      if (!schema?.timeCol || !schema.keyMetrics.length) return;
+      const tc = schema.timeCol;
       rows.filter((r) => Number(r.athlete_id) === athleteNumericId).forEach((r) => {
         if (readableDateValue(r[tc]) == null) return;
         items.push({ table, date: r[tc], row: r });
@@ -396,8 +408,11 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
     const seasonRows = allTimeBenchmarkRows.filter((r) =>
       Number(r.athlete_id) === athleteNumericId && seasonKeyForRow(r) === currentSeason
     );
-    return groupedSeasonProgress(seasonRows, groupCol, activeMetricSources.length > 1, lower);
-  }, [allTimeBenchmarkRows, athleteNumericId, currentSeason, groupCol, activeMetricSources.length, lower]);
+    const groupKeyForRow = isSprint && comparisonGroup === 'distance'
+      ? sprintDistanceGroupKey
+      : (row) => row[groupCol] || '-';
+    return groupedSeasonProgress(seasonRows, groupKeyForRow, activeMetricSources.length > 1, lower);
+  }, [allTimeBenchmarkRows, athleteNumericId, currentSeason, groupCol, isSprint, comparisonGroup, activeMetricSources.length, lower]);
   const consistencyHistory = React.useMemo(() => {
     const seasonRows = allTimeBenchmarkRows.filter((r) =>
       Number(r.athlete_id) === athleteNumericId && seasonKeyForRow(r) === currentSeason
@@ -499,12 +514,26 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
               </select>
               {isSprint && (
                 <>
+                  <select value={sprintScope} onChange={(e) => setSprintScope(e.target.value)}
+                    style={{ appearance: 'none', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 12, padding: '5px 24px 5px 10px', borderRadius: 6, fontFamily: 'inherit', cursor: 'pointer',
+                      backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='5'><path fill='gray' d='M0 0h8L4 5z'/></svg>\")", backgroundRepeat: 'no-repeat', backgroundPosition: 'right 8px center' }}>
+                    <option value="all">All intervals</option>
+                    <option value="full">Full tests</option>
+                    <option value="segments">Segments</option>
+                  </select>
                   <select value={distanceFilter} onChange={(e) => setDistanceFilter(e.target.value)}
                     style={{ appearance: 'none', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 12, padding: '5px 24px 5px 10px', borderRadius: 6, fontFamily: 'inherit', cursor: 'pointer',
                       backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='5'><path fill='gray' d='M0 0h8L4 5z'/></svg>\")", backgroundRepeat: 'no-repeat', backgroundPosition: 'right 8px center' }}>
                     {distanceOptions.map((value) => (
                       <option key={value} value={value}>{value === 'all' ? 'All distances' : `${value} m`}</option>
                     ))}
+                  </select>
+                  <select value={segmentType} onChange={(e) => setSegmentType(e.target.value)}
+                    style={{ appearance: 'none', border: '1px solid var(--border)', background: 'var(--bg)', color: 'var(--fg)', fontSize: 12, padding: '5px 24px 5px 10px', borderRadius: 6, fontFamily: 'inherit', cursor: 'pointer',
+                      backgroundImage: "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='5'><path fill='gray' d='M0 0h8L4 5z'/></svg>\")", backgroundRepeat: 'no-repeat', backgroundPosition: 'right 8px center' }}>
+                    <option value="all">All segment types</option>
+                    <option value="Standing">Standing</option>
+                    <option value="Flying">Flying</option>
                   </select>
                 </>
               )}
@@ -665,13 +694,23 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
               )}
             </section>
             <section style={{ border: '1px solid var(--border)', borderRadius: 10, padding: pad }}>
-              <div style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 10 }}>
-                By {groupCol.replace('_', ' ')} | latest training / SB
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                <div style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  By {isSprint && comparisonGroup === 'distance' ? 'distance' : groupCol.replace('_', ' ')} | last training best / SB
+                </div>
+                {isSprint && (
+                  <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 5, overflow: 'hidden', flexShrink: 0 }}>
+                    <button type="button" onClick={() => setComparisonGroup('test')}
+                      style={{ border: 0, borderRight: '1px solid var(--border)', background: comparisonGroup === 'test' ? accent : 'var(--bg)', color: comparisonGroup === 'test' ? '#fff' : 'var(--muted)', padding: '3px 7px', fontSize: 9, cursor: 'pointer' }}>Test name</button>
+                    <button type="button" onClick={() => setComparisonGroup('distance')}
+                      style={{ border: 0, background: comparisonGroup === 'distance' ? accent : 'var(--bg)', color: comparisonGroup === 'distance' ? '#fff' : 'var(--muted)', padding: '3px 7px', fontSize: 9, cursor: 'pointer' }}>Distance</button>
+                  </div>
+                )}
               </div>
               <div className="test-comparison-columns" style={{ display: 'grid', gridTemplateColumns: '110px 1fr 108px 58px', gap: 8, marginBottom: 5, color: 'var(--muted)', fontFamily: 'var(--mono)', fontSize: 9, textTransform: 'uppercase' }}>
                 <span />
                 <span />
-                <span style={{ textAlign: 'right' }}>Latest / SB</span>
+                <span style={{ textAlign: 'right' }}>Last training best / SB</span>
                 <span style={{ textAlign: 'right' }}>Progress</span>
               </div>
               {grouped.length === 0 ? (
@@ -680,7 +719,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {grouped.map((g) => (
                     <div key={g.key} className="test-comparison-columns"
-                      title={`Latest ${fmt.date(g.latestDay)}: ${fmt.num(g.latestBest, 2)} | SB: ${fmt.num(g.seasonBest, 2)}`}
+                      title={`Last training best ${fmt.date(g.latestDay)}: ${fmt.num(g.latestBest, 2)} | SB: ${fmt.num(g.seasonBest, 2)}`}
                       style={{ display: 'grid', gridTemplateColumns: '110px 1fr 108px 58px', alignItems: 'center', gap: 8, fontSize: 12 }}>
                       <span style={{ color: 'var(--fg)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.key}</span>
                       <div style={{ height: 14, background: 'var(--bg-soft)', borderRadius: 3, position: 'relative', overflow: 'hidden' }}>
@@ -989,13 +1028,13 @@ function metricColumnFor(metric, table) {
 
 function sourceLabel(table) {
   return ({
-    sprint_trials_gold: 'Sprint trials',
+    sprint_segments_gold: 'Sprint segments',
     adr_encoder_gold: 'ADR encoder',
     jump_results_gold: 'Jump results',
   })[table] || table.replace('_gold', '').replaceAll('_', ' ');
 }
 
-function comparableMetricRows(rows, { testType, testTypeCol, isSprint, distanceFilter, canFilterByLoad, loadFilter, range }) {
+function comparableMetricRows(rows, { testType, testTypeCol, isSprint, distanceFilter, sprintScope, segmentType, canFilterByLoad, loadFilter, range }) {
   let out = rows
     .map((r) => ({ ...r, _metric_time: metricTime(r) }))
     .filter((r) => r._metric_value != null && readableDateValue(r._metric_time) != null);
@@ -1003,7 +1042,13 @@ function comparableMetricRows(rows, { testType, testTypeCol, isSprint, distanceF
     out = out.filter((r) => String(r[testTypeCol] || '') === testType);
   }
   if (isSprint && distanceFilter !== 'all') {
-    out = out.filter((r) => String(r.total_distance) === distanceFilter);
+    out = out.filter((r) => String(r.segment_distance) === distanceFilter);
+  }
+  if (isSprint && sprintScope !== 'all') {
+    out = out.filter((r) => sprintScope === 'full' ? r.is_full_trial : !r.is_full_trial);
+  }
+  if (isSprint && segmentType !== 'all') {
+    out = out.filter((r) => r.segment_type === segmentType);
   }
   if (canFilterByLoad && loadFilter !== 'all') {
     out = out.filter((r) => Number(r.load) === Number(loadFilter));
@@ -1274,10 +1319,20 @@ function TrainingConsistencyChart({ points, width = 400, height = 128, accent = 
   );
 }
 
-function groupedSeasonProgress(rows, groupCol, includeSource, lowerBetter) {
+function sprintDistanceGroupKey(row) {
+  if (row?.start_distance == null || row?.end_distance == null) return null;
+  const start = Number(row?.start_distance);
+  const end = Number(row?.end_distance);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  const formatDistance = (value) => Number(value.toFixed(2)).toString();
+  return `${formatDistance(start)} → ${formatDistance(end)} m`;
+}
+
+function groupedSeasonProgress(rows, groupKeyForRow, includeSource, lowerBetter) {
   const buckets = {};
   rows.forEach((row) => {
-    const group = row[groupCol] || '-';
+    const group = groupKeyForRow(row);
+    if (!group) return;
     const key = includeSource ? `${row._metric_source} | ${group}` : group;
     (buckets[key] ||= []).push(row);
   });

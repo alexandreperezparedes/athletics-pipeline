@@ -1,9 +1,20 @@
 """Tests for sprint_trials silver step transformations."""
+import logging
 import sys
 from pathlib import Path
 
 import pytest
 import pyspark.sql.functions as sf
+from pyspark.sql.types import (
+    DoubleType,
+    IntegerType,
+    StringType,
+    StructField,
+    StructType,
+    TimestampType,
+)
+
+from src.orchestration.flows.sprint_trials.gold import build_sprint_gold
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -69,12 +80,37 @@ class TestSprintTrialsSilverSteps:
         assert isinstance(silver_steps[1], CastStep)
         assert isinstance(silver_steps[2], SelectStep)
 
-    def test_gold_steps_starts_with_derive_step(self):
+    def test_gold_steps_prepare_lookup_types_name_and_projection(self):
         from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
-        from src.etl.steps import DeriveStep
+        from src.etl.steps import CastStep, DeriveStep, LookupStep, SelectStep
+
         gold_steps = SPRINT_TRIALS_STEPS["sprint_trials"]["gold"]
-        assert len(gold_steps) >= 1
-        assert isinstance(gold_steps[0], DeriveStep)
+
+        assert len(gold_steps) == 4
+        assert isinstance(gold_steps[0], LookupStep)
+        assert isinstance(gold_steps[1], CastStep)
+        assert isinstance(gold_steps[2], DeriveStep)
+        assert isinstance(gold_steps[3], SelectStep)
+
+    def test_gold_steps_cast_and_canonicalize_builder_input(self, spark):
+        from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
+
+        df = spark.createDataFrame(
+            [("101", "2025-11-17 20:40:06", "4", "7", " cARRERA ", "0", "30", "60")],
+            [
+                "athlete_id", "date", "split_time", "finish_time", "test_name",
+                "start_distance", "split_distance", "end_distance",
+            ],
+        )
+        result = df
+        for step in SPRINT_TRIALS_STEPS["sprint_trials"]["gold"][1:]:
+            result = step.run(result, "sprint_trials")
+
+        row = result.first()
+        assert row["athlete_id"] == 101
+        assert row["test_name"] == "Carrera"
+        assert result.schema["date"].dataType.simpleString() == "timestamp"
+        assert result.schema["start_distance"].dataType.simpleString() == "double"
 
 
 class TestNormalizeV1Format:
@@ -421,100 +457,370 @@ class TestNormalizeV2FormatEmbeddedDistances:
         assert row["end_distance"] is None
 
 
-class TestSprintTrialsGoldMetrics:
+class TestBuildSprintGold:
+    SCHEMA = StructType([
+        StructField("athlete_id", IntegerType(), True),
+        StructField("date", TimestampType(), True),
+        StructField("split_time", DoubleType(), True),
+        StructField("finish_time", DoubleType(), True),
+        StructField("test_name", StringType(), True),
+        StructField("start_distance", DoubleType(), True),
+        StructField("split_distance", DoubleType(), True),
+        StructField("end_distance", DoubleType(), True),
+    ])
+
     @pytest.fixture
     def silver_df(self, spark):
+        from datetime import datetime
+
         data = [
-            # standing start: carrera, 0→30→60 m, split=4.0s finish=7.0s
-            ("2025/11/17 20:40:06", 4.0,  7.0,  "AthleteA", "carrera",               0,   30,  60),
-            # flying start: tabla, -20→-10→0 m, split=1.39s finish=2.82s
-            ("2026/04/17 20:23:05", 1.39, 2.82, "AthleteB", "CARRERA TABLA STANDARD", -20, -10,   0),
-            # null distances: unrecognised test
-            ("2026/04/17 20:30:00", 1.5,  3.0,  "AthleteC", "unknown TEST",          None, None, None),
+            (101, datetime(2025, 11, 17, 20, 40, 6), 4.0, 7.0, "Carrera", 0.0, 30.0, 60.0),
+            (202, datetime(2026, 4, 17, 20, 23, 5), None, 8.5, None, 10.0, None, 80.0),
         ]
         return spark.createDataFrame(
             data,
-            ["date", "split_time", "finish_time", "athlete_name", "test_name",
-             "start_distance", "split_distance", "end_distance"],
+            [
+                "athlete_id", "date", "split_time", "finish_time", "test_name",
+                "start_distance", "split_distance", "end_distance",
+            ],
         )
 
     @pytest.fixture
-    def gold_df(self, silver_df):
-        from src.orchestration.flows.sprint_trials.queries import SPRINT_TRIALS_STEPS
-        gold_step = SPRINT_TRIALS_STEPS["sprint_trials"]["gold"][0]
-        return gold_step.run(silver_df, "sprint_trials")
+    def gold_dfs(self, silver_df):
+        from src.orchestration.flows.sprint_trials.gold import build_sprint_gold
 
-    def test_all_derived_columns_present(self, gold_df):
-        expected = {
-            "second_split_time", "first_segment_distance", "second_segment_distance",
-            "total_distance", "velocity_split", "velocity_finish", "velocity_average",
-            "acceleration", "split_ratio", "velocity_gain", "velocity_gain_pct",
+        return build_sprint_gold(silver_df)
+
+    def test_trial_projection_checkpoint_count_and_types(self, gold_dfs):
+        trials, _ = gold_dfs
+        assert trials.columns == [
+            "trial_id", "athlete_id", "date", "test_name",
+            "start_distance", "end_distance", "checkpoint_count",
+        ]
+        assert trials.dtypes == [
+            ("trial_id", "string"),
+            ("athlete_id", "int"),
+            ("date", "timestamp"),
+            ("test_name", "string"),
+            ("start_distance", "double"),
+            ("end_distance", "double"),
+            ("checkpoint_count", "int"),
+        ]
+        rows = {row["athlete_id"]: row for row in trials.collect()}
+        assert rows[101]["test_name"] == "Carrera"
+        assert rows[101]["checkpoint_count"] == 3
+        assert rows[202]["test_name"] is None
+        assert rows[202]["checkpoint_count"] == 2
+
+    def test_trial_ids_are_stable_across_session_timezones(self, spark, silver_df):
+        from src.orchestration.flows.sprint_trials.gold import build_sprint_gold
+
+        prior_timezone = spark.conf.get("spark.sql.session.timeZone")
+        try:
+            ids_by_timezone = []
+            for timezone in ("UTC", "America/Los_Angeles"):
+                spark.conf.set("spark.sql.session.timeZone", timezone)
+                trials, _ = build_sprint_gold(silver_df)
+                ids_by_timezone.append(
+                    [
+                        row["trial_id"]
+                        for row in trials.orderBy("athlete_id").select("trial_id").collect()
+                    ]
+                )
+        finally:
+            spark.conf.set("spark.sql.session.timeZone", prior_timezone)
+
+        assert ids_by_timezone[0] == ids_by_timezone[1]
+
+    def test_trial_and_segment_ids_use_standard_deterministic_ids(self, silver_df):
+        from src.orchestration.flows.sprint_trials.gold import build_sprint_gold
+
+        first_trials, first_segments = build_sprint_gold(silver_df)
+        second_trials, second_segments = build_sprint_gold(silver_df)
+        first_trial_ids = sorted(row["trial_id"] for row in first_trials.collect())
+        second_trial_ids = sorted(row["trial_id"] for row in second_trials.collect())
+        first_segment_ids = sorted(row["segment_id"] for row in first_segments.collect())
+        second_segment_ids = sorted(row["segment_id"] for row in second_segments.collect())
+
+        assert first_trial_ids == second_trial_ids
+        assert first_segment_ids == second_segment_ids
+        assert len(set(first_trial_ids)) == 2
+        assert len(set(first_segment_ids)) == 4
+        assert all(len(value) == 32 for value in first_trial_ids + first_segment_ids)
+        assert all(
+            set(value) <= set("0123456789abcdef")
+            for value in first_trial_ids + first_segment_ids
+        )
+
+    def test_three_checkpoints_generate_every_pair_once(self, gold_dfs):
+        trials, segments = gold_dfs
+        trial_id = trials.filter("athlete_id = 101").first()["trial_id"]
+        rows = segments.filter(sf.col("trial_id") == trial_id).collect()
+        pairs = {
+            (row["start_checkpoint_index"], row["end_checkpoint_index"])
+            for row in rows
         }
-        assert expected.issubset(set(gold_df.columns))
 
-    def test_gold_normalizes_test_name_to_initial_uppercase(self, gold_df):
-        labels = {
-            row["athlete_name"]: row["test_name"]
-            for row in gold_df.select("athlete_name", "test_name").collect()
+        assert len(rows) == 3
+        assert pairs == {(0, 1), (1, 2), (0, 2)}
+
+    def test_segment_id_uses_standard_pipe_delimited_sources(self, gold_dfs):
+        import hashlib
+
+        trials, segments = gold_dfs
+        trial_id = trials.filter("athlete_id = 101").first()["trial_id"]
+        row = segments.filter(
+            (sf.col("trial_id") == trial_id)
+            & (sf.col("start_checkpoint_index") == 0)
+            & (sf.col("end_checkpoint_index") == 1)
+        ).first()
+        expected = hashlib.md5(f"{trial_id}|0|1".encode()).hexdigest()
+
+        assert row["segment_id"] == expected
+
+    def test_segment_indexes_flags_distances_and_times(self, gold_dfs):
+        trials, segments = gold_dfs
+        trial_id = trials.filter("athlete_id = 101").first()["trial_id"]
+        rows = {
+            (row["start_checkpoint_index"], row["end_checkpoint_index"]): row
+            for row in segments.filter(sf.col("trial_id") == trial_id).collect()
         }
-        assert labels["AthleteA"] == "Carrera"
-        assert labels["AthleteB"] == "Carrera tabla standard"
-        assert labels["AthleteC"] == "Unknown test"
 
-    def test_standing_start_time_and_distance(self, gold_df):
-        from pytest import approx
-        row = gold_df.filter("athlete_name = 'AthleteA'").first()
-        assert row["second_split_time"] == approx(3.0)
-        assert row["first_segment_distance"] == 30
-        assert row["second_segment_distance"] == 30
-        assert row["total_distance"] == 60
+        first = rows[(0, 1)]
+        assert (first["start_distance"], first["end_distance"]) == (0.0, 30.0)
+        assert (first["segment_distance"], first["segment_time"]) == (30.0, 4.0)
+        assert first["is_adjacent"] is True
+        assert first["is_full_trial"] is False
+        assert first["segment_index"] == 1
 
-    def test_standing_start_velocities(self, gold_df):
-        from pytest import approx
-        row = gold_df.filter("athlete_name = 'AthleteA'").first()
-        # first: 30m / 4.0s = 7.5, second: 30m / 3.0s = 10.0, avg: 60m / 7.0s
-        assert row["velocity_split"]   == approx(7.5,          rel=1e-3)
-        assert row["velocity_finish"]  == approx(10.0,         rel=1e-3)
-        assert row["velocity_average"] == approx(60.0 / 7.0,  rel=1e-3)
+        second = rows[(1, 2)]
+        assert (second["segment_distance"], second["segment_time"]) == (30.0, 3.0)
+        assert second["is_adjacent"] is True
+        assert second["is_full_trial"] is False
+        assert second["segment_index"] == 2
 
-    def test_standing_start_acceleration_and_pacing(self, gold_df):
-        from pytest import approx
-        row = gold_df.filter("athlete_name = 'AthleteA'").first()
-        # acceleration: (10.0 - 7.5) / (7.0 / 2) = 2.5 / 3.5
-        assert row["acceleration"]     == approx(2.5 / 3.5,   rel=1e-3)
-        assert row["split_ratio"]      == approx(4.0 / 7.0,   rel=1e-3)
-        assert row["velocity_gain"]    == approx(2.5,          rel=1e-3)
-        assert row["velocity_gain_pct"] == approx(2.5 / 7.5 * 100, rel=1e-3)
+        full = rows[(0, 2)]
+        assert (full["segment_distance"], full["segment_time"]) == (60.0, 7.0)
+        assert full["is_adjacent"] is False
+        assert full["is_full_trial"] is True
+        assert full["segment_index"] == 0
 
-    def test_flying_start_time_and_distance(self, gold_df):
-        from pytest import approx
-        row = gold_df.filter("athlete_name = 'AthleteB'").first()
-        assert row["second_split_time"]       == approx(1.43,  rel=1e-3)  # 2.82 - 1.39
-        assert row["first_segment_distance"]  == 10
-        assert row["second_segment_distance"] == 10
-        assert row["total_distance"]          == 20
+    def test_two_checkpoint_interval_is_full_adjacent_with_full_precedence(self, gold_dfs):
+        trials, segments = gold_dfs
+        trial_id = trials.filter("athlete_id = 202").first()["trial_id"]
+        rows = segments.filter(sf.col("trial_id") == trial_id).collect()
 
-    def test_flying_start_velocities(self, gold_df):
-        from pytest import approx
-        row = gold_df.filter("athlete_name = 'AthleteB'").first()
-        assert row["velocity_split"]   == approx(10.0 / 1.39,  rel=1e-3)
-        assert row["velocity_finish"]  == approx(10.0 / 1.43,  rel=1e-3)
-        assert row["velocity_average"] == approx(20.0 / 2.82,  rel=1e-3)
+        assert len(rows) == 1
+        row = rows[0]
+        assert (row["start_checkpoint_index"], row["end_checkpoint_index"]) == (0, 1)
+        assert (row["start_distance"], row["end_distance"]) == (10.0, 80.0)
+        assert (row["segment_distance"], row["segment_time"]) == (70.0, 8.5)
+        assert row["is_adjacent"] is True
+        assert row["is_full_trial"] is True
+        assert row["segment_index"] == 0
 
-    def test_flying_start_negative_acceleration(self, gold_df):
-        from pytest import approx
-        row = gold_df.filter("athlete_name = 'AthleteB'").first()
-        v_split  = 10.0 / 1.39
-        v_finish = 10.0 / 1.43
-        assert row["acceleration"] == approx((v_finish - v_split) / (2.82 / 2), rel=1e-3)
-        assert row["acceleration"] < 0  # athlete is decelerating in measured zone
+    def test_segment_projection_includes_typed_task_3_columns(self, gold_dfs):
+        _, segments = gold_dfs
+        assert segments.columns == [
+            "segment_id", "trial_id", "start_checkpoint_index", "end_checkpoint_index",
+            "segment_index", "start_distance", "end_distance", "segment_distance",
+            "segment_time", "segment_type", "average_velocity", "acceleration_from_rest",
+            "velocity_gain_previous", "velocity_gain_previous_pct",
+            "velocity_gain_prior_average", "is_adjacent", "is_full_trial",
+        ]
+        assert segments.schema["segment_type"].dataType.simpleString() == "string"
+        for column_name in (
+            "average_velocity", "acceleration_from_rest", "velocity_gain_previous",
+            "velocity_gain_previous_pct", "velocity_gain_prior_average",
+        ):
+            assert segments.schema[column_name].dataType.simpleString() == "double"
 
-    def test_null_distances_propagate_nulls(self, gold_df):
-        row = gold_df.filter("athlete_name = 'AthleteC'").first()
-        for column_name in ("first_segment_distance", "second_segment_distance", "total_distance",
-                            "velocity_split", "velocity_finish", "velocity_average",
-                            "acceleration", "velocity_gain", "velocity_gain_pct"):
-            assert row[column_name] is None, f"Expected {column_name} to be null for unknown test"
-        # time-only columns still work
-        assert row["second_split_time"] == 1.5
-        assert row["split_ratio"]       == 0.5
+    @pytest.mark.parametrize(
+        ("test_name", "distances", "expected_types"),
+        [
+            ("Carrera", (1.0, 31.0, 51.0), {(0, 1): "Standing", (1, 2): "Flying", (0, 2): "Standing"}),
+            ("CARRERA LANZADA", (70.0, 71.0, 150.0), {(0, 1): "Flying", (1, 2): "Flying", (0, 2): "Flying"}),
+            ("Carrera tabla standard", (-20.0, -10.0, 0.0), {(0, 1): "Flying", (1, 2): "Flying", (0, 2): "Flying"}),
+        ],
+    )
+    def test_segment_type_uses_protocol_semantics_and_checkpoint_index(
+        self, spark, test_name, distances, expected_types,
+    ):
+        from datetime import datetime
+        from src.orchestration.flows.sprint_trials.gold import build_sprint_gold
+
+        start, split, end = distances
+        df = spark.createDataFrame(
+            [(301, datetime(2026, 5, 1), 4.0, 6.5, test_name, start, split, end)],
+            [
+                "athlete_id", "date", "split_time", "finish_time", "test_name",
+                "start_distance", "split_distance", "end_distance",
+            ],
+        )
+        _, segments = build_sprint_gold(df)
+        actual = {
+            (row["start_checkpoint_index"], row["end_checkpoint_index"]): row["segment_type"]
+            for row in segments.collect()
+        }
+
+        assert actual == expected_types
+
+    def test_carrera_partial_segment_is_flying_with_coordinate_independent_distance(
+        self, spark,
+    ):
+        from datetime import datetime
+        from src.orchestration.flows.sprint_trials.gold import build_sprint_gold
+
+        df = spark.createDataFrame(
+            [(302, datetime(2026, 5, 2), 1.5, 4.0, "Carrera", 0.0, 10.0, 30.0)],
+            [
+                "athlete_id", "date", "split_time", "finish_time", "test_name",
+                "start_distance", "split_distance", "end_distance",
+            ],
+        )
+        _, segments = build_sprint_gold(df)
+        partial = segments.filter(
+            (sf.col("start_checkpoint_index") == 1)
+            & (sf.col("end_checkpoint_index") == 2)
+        ).first()
+
+        assert partial["start_distance"] == 10.0
+        assert partial["end_distance"] == 30.0
+        assert partial["segment_distance"] == 20.0
+        assert partial["segment_type"] == "Flying"
+
+    def test_segment_metrics_for_adjacent_and_full_intervals(self, spark):
+        from datetime import datetime
+        from src.orchestration.flows.sprint_trials.gold import build_sprint_gold
+
+        df = spark.createDataFrame(
+            [(303, datetime(2026, 5, 3), 4.0, 6.5, "Carrera", 1.0, 31.0, 51.0)],
+            [
+                "athlete_id", "date", "split_time", "finish_time", "test_name",
+                "start_distance", "split_distance", "end_distance",
+            ],
+        )
+        _, segments = build_sprint_gold(df)
+        rows = {
+            (row["start_checkpoint_index"], row["end_checkpoint_index"]): row
+            for row in segments.collect()
+        }
+
+        first = rows[(0, 1)]
+        assert first["average_velocity"] == pytest.approx(7.5)
+        assert first["acceleration_from_rest"] == pytest.approx(3.75)
+        assert first["velocity_gain_previous"] is None
+        assert first["velocity_gain_previous_pct"] is None
+        assert first["velocity_gain_prior_average"] is None
+
+        second = rows[(1, 2)]
+        assert second["average_velocity"] == pytest.approx(8.0)
+        assert second["acceleration_from_rest"] is None
+        assert second["velocity_gain_previous"] == pytest.approx(0.5)
+        assert second["velocity_gain_previous_pct"] == pytest.approx(100.0 / 15.0)
+        assert second["velocity_gain_prior_average"] == pytest.approx(0.5)
+
+        full = rows[(0, 2)]
+        assert full["average_velocity"] == pytest.approx(50.0 / 6.5)
+        assert full["acceleration_from_rest"] == pytest.approx(100.0 / (6.5 * 6.5))
+        assert full["velocity_gain_previous"] is None
+        assert full["velocity_gain_previous_pct"] is None
+        assert full["velocity_gain_prior_average"] is None
+
+    def test_zero_time_metrics_are_null(self, spark):
+        from datetime import datetime
+        from src.orchestration.flows.sprint_trials.gold import build_sprint_gold
+
+        df = spark.createDataFrame(
+            [(304, datetime(2026, 5, 4), 0.0, 2.0, "Carrera", 0.0, 10.0, 20.0)],
+            [
+                "athlete_id", "date", "split_time", "finish_time", "test_name",
+                "start_distance", "split_distance", "end_distance",
+            ],
+        )
+        _, segments = build_sprint_gold(df)
+        first = segments.filter(
+            (sf.col("start_checkpoint_index") == 0)
+            & (sf.col("end_checkpoint_index") == 1)
+        ).first()
+        second = segments.filter(
+            (sf.col("start_checkpoint_index") == 1)
+            & (sf.col("end_checkpoint_index") == 2)
+        ).first()
+
+        assert first["average_velocity"] is None
+        assert first["acceleration_from_rest"] is None
+        assert second["velocity_gain_previous"] is None
+        assert second["velocity_gain_previous_pct"] is None
+        assert second["velocity_gain_prior_average"] is None
+
+    @pytest.mark.parametrize(
+        ("split_time", "finish_time", "start", "split", "end", "reason"),
+        [
+            (1.0, 2.0, None, 10.0, 20.0, "start/end distances must be non-null"),
+            (1.0, None, 0.0, 10.0, 20.0, "finish_time must be non-null"),
+            (1.0, -1.0, 0.0, 10.0, 20.0, "finish_time must be non-negative"),
+            (None, 2.0, 20.0, None, 10.0, "end distance must be greater than start distance"),
+            (None, 2.0, 0.0, 10.0, 20.0, "split distance/time must both be null or present"),
+            (1.0, 2.0, 0.0, None, 20.0, "split distance/time must both be null or present"),
+            (1.0, 2.0, 0.0, 20.0, 10.0, "split distance must be strictly between start and end"),
+            (-0.1, 2.0, 0.0, 10.0, 20.0, "split_time must be between zero and finish_time"),
+            (2.1, 2.0, 0.0, 10.0, 20.0, "split_time must be between zero and finish_time"),
+        ],
+    )
+    def test_invalid_trials_are_rejected_from_both_outputs_with_warning(
+        self, spark, caplog, split_time, finish_time, start, split, end, reason,
+    ):
+        from datetime import datetime
+        from src.orchestration.flows.sprint_trials.gold import build_sprint_gold
+
+        caplog.set_level(
+            logging.WARNING,
+            logger="src.orchestration.flows.sprint_trials.gold",
+        )
+        df = spark.createDataFrame(
+            [(999, datetime(2026, 5, 9), split_time, finish_time, "Carrera", start, split, end)],
+            self.SCHEMA,
+        )
+        trials, segments = build_sprint_gold(df)
+
+        assert trials.count() == 0
+        assert segments.count() == 0
+        assert reason in caplog.text
+        assert "999" in caplog.text
+        assert "2026-05-09" in caplog.text
+
+    def test_invalid_trial_logging_is_bounded(self, spark, caplog):
+        from datetime import datetime
+        from src.orchestration.flows.sprint_trials.gold import build_sprint_gold
+
+        caplog.set_level(
+            logging.WARNING,
+            logger="src.orchestration.flows.sprint_trials.gold",
+        )
+        df = spark.createDataFrame(
+            [
+                (
+                    athlete_id,
+                    datetime(2026, 5, 9),
+                    1.0,
+                    -1.0,
+                    "Carrera",
+                    0.0,
+                    10.0,
+                    20.0,
+                )
+                for athlete_id in range(100)
+            ],
+            [
+                "athlete_id", "date", "split_time", "finish_time", "test_name",
+                "start_distance", "split_distance", "end_distance",
+            ],
+        )
+
+        trials, segments = build_sprint_gold(df)
+
+        assert trials.count() == 0
+        assert segments.count() == 0
+        assert caplog.text.count("[sprint_trials] rejected athlete_id=") == 20
+        assert "80 additional invalid row(s) omitted" in caplog.text

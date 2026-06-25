@@ -24,7 +24,7 @@ def test_metric_selector_hides_metrics_without_values_for_selected_athlete():
     assert "METRIC_GROUPS[activeMetricGroup].filter((candidate) =>" in COACH_SOURCE
     assert "athleteHasMetric(data, athleteNumericId, candidate)" in COACH_SOURCE
     assert "if (!metricOptions.includes(metric)) {" in COACH_SOURCE
-    assert "setMetric(metricOptions.includes(canonical) ? canonical : metricOptions[0] || firstAvailableMetric || 'finish_time');" in COACH_SOURCE
+    assert "setMetric(metricOptions.includes(canonical) ? canonical : metricOptions[0] || firstAvailableMetric || 'average_velocity');" in COACH_SOURCE
 
 
 def test_metric_source_lookup_includes_non_key_schema_metrics():
@@ -33,4 +33,4 @@ def test_metric_source_lookup_includes_non_key_schema_metrics():
 
 def test_metric_selector_falls_back_when_current_group_has_no_athlete_data():
     assert "const firstAvailableMetric = Object.values(METRIC_GROUPS)" in COACH_SOURCE
-    assert "metricOptions[0] || firstAvailableMetric || 'finish_time'" in COACH_SOURCE
+    assert "metricOptions[0] || firstAvailableMetric || 'average_velocity'" in COACH_SOURCE

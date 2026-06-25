@@ -92,3 +92,7 @@ class TestAdrExportFilenameKeys:
 
     def test_jumping_sessions_source_specific_export_is_retired(self):
         assert "jumping_sessions" not in EXPORT_FILENAMES
+
+
+def test_sprint_segments_has_canonical_export_filename():
+    assert EXPORT_FILENAMES["sprint_segments"] == "sprint_segments.json"

@@ -15,6 +15,7 @@ ALL_LAYERS: Tuple[str, ...] = ("bronze", "silver", "gold")
 EXPORT_FILENAMES = {
     "athletes": "athletes.json",
     "sprint_trials": "sprint_trials.json",
+    "sprint_segments": "sprint_segments.json",
     "encoder_sessions": "adr_encoder.json",
     "exercises": "exercises.json",
     "rfea_ranking": "rfea_ranking.json",

@@ -3,7 +3,8 @@
 // chart strip that updates with the filtered set. For poking at the data.
 
 const DATASET_META = {
-  sprint_trials_gold: { label: 'Sprint trials', description: 'Timing and split results' },
+  sprint_trials_gold: { label: 'Sprint trials', description: 'Recorded sprint protocols' },
+  sprint_segments_gold: { label: 'Sprint segments', description: 'Comparable sprint intervals and metrics' },
   adr_encoder_gold: { label: 'Encoder sessions', description: 'Strength encoder measurements' },
   exercises_gold: { label: 'Exercises', description: 'Canonical exercise catalog' },
   jump_results_gold: { label: 'Jump results', description: 'Unified physical jump measurements' },
@@ -49,7 +50,7 @@ const defaultVisibleColumns = (schema) => {
 function DataExplorer({ accent = '#10b981', density = 'regular' }) {
   const data = useData();
   const toolbarRef = React.useRef(null);
-  const [table, setTable] = React.useState('sprint_trials_gold');
+  const [table, setTable] = React.useState('sprint_segments_gold');
   const [filters, setFilters] = React.useState({}); // { col: { type:'in'|'range'|'date', value } }
   const [sort, setSort] = React.useState(null); // { col, dir }
   const [groupBy, setGroupBy] = React.useState('');

@@ -13,6 +13,11 @@ class _FakeDataFrame:
         return False
 
 
+class _EmptyFakeDataFrame:
+    def isEmpty(self):
+        return True
+
+
 def _patch_profiles(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(
         config,
@@ -48,6 +53,71 @@ def test_athletes_export_profile_override_uses_real(monkeypatch, tmp_path):
 def test_sprint_trials_has_named_export_task():
     flow = SprintTrialsFlow()
     assert hasattr(flow, "task_export")
+
+
+def test_sprint_trials_exports_trials_and_segments(monkeypatch):
+    flow = SprintTrialsFlow()
+    trials = _FakeDataFrame()
+    segments = _FakeDataFrame()
+    exports = []
+
+    monkeypatch.setattr(flow, "task_gold", lambda source: {
+        "trials": trials,
+        "segments": segments,
+    })
+    monkeypatch.setattr(
+        "src.orchestration.flows.sprint_trials.etl.config.get_spark",
+        lambda: type("_Spark", (), {"table": lambda self, name: object()})(),
+    )
+    monkeypatch.setattr(
+        flow,
+        "task_export",
+        lambda df, filename, profile: exports.append((df, filename, profile)),
+    )
+
+    flow.run(
+        layers=["gold"],
+        export=True,
+        export_profile="real",
+        emit_metrics=False,
+        dependencies=False,
+    )
+
+    assert exports == [
+        (trials, "sprint_trials.json", "real"),
+        (segments, "sprint_segments.json", "real"),
+    ]
+
+
+def test_sprint_trials_exports_empty_outputs_to_replace_stale_files(monkeypatch):
+    flow = SprintTrialsFlow()
+    trials = _EmptyFakeDataFrame()
+    segments = _EmptyFakeDataFrame()
+    exports = []
+
+    monkeypatch.setattr(
+        flow,
+        "task_gold",
+        lambda source: {"trials": trials, "segments": segments},
+    )
+    monkeypatch.setattr(
+        "src.orchestration.flows.sprint_trials.etl.config.get_spark",
+        lambda: type("_Spark", (), {"table": lambda self, name: object()})(),
+    )
+    monkeypatch.setattr(
+        flow,
+        "task_export",
+        lambda df, filename, profile: exports.append(filename),
+    )
+
+    flow.run(
+        layers=["gold"],
+        export=True,
+        emit_metrics=False,
+        dependencies=False,
+    )
+
+    assert exports == ["sprint_trials.json", "sprint_segments.json"]
 
 
 def test_adr_has_named_export_task():

@@ -21,11 +21,12 @@ function DataProvider({ children }) {
     Promise.all([
       loadJson('./data/athletes.json'),
       loadJson('./data/sprint_trials.json'),
+      loadOptionalJson('./data/sprint_segments.json'),
       loadJson('./data/adr_encoder.json'),
       loadJson('./data/exercises.json'),
       loadOptionalJson('./data/jump_results.json'),
       loadOptionalJson('./data/jump_types.json'),
-    ]).then(([athletes, sprint, encoder, exercises, jumpResults, jumpTypes]) => {
+    ]).then(([athletes, sprintTrials, sprintSegments, encoder, exercises, jumpResults, jumpTypes]) => {
       const byAth = Object.fromEntries(athletes.flatMap((a) => [
         [`ATH-${String(a.id).padStart(3, '0')}`, a],
         [String(a.id), a],
@@ -36,13 +37,21 @@ function DataProvider({ children }) {
         exercise: exercisesById[row.exercise_id]?.name || row.exercise || 'Unknown',
       }));
       const jumpTypesById = Object.fromEntries(jumpTypes.map((jumpType) => [jumpType.jump_type_id, jumpType]));
+      const sprintTrialsById = Object.fromEntries(
+        sprintTrials.map((trial) => [trial.trial_id, trial]),
+      );
+      const resolvedSprintSegments = sprintSegments.map((segment) => ({
+        ...sprintTrialsById[segment.trial_id],
+        ...segment,
+      }));
       setData({
         athletes,
         byAth,
         exercisesById,
         jumpTypesById,
         tables: {
-          sprint_trials_gold: sprint,
+          sprint_trials_gold: sprintTrials,
+          sprint_segments_gold: resolvedSprintSegments,
           adr_encoder_gold: resolvedEncoder,
           exercises_gold: exercises,
           jump_results_gold: jumpResults,
@@ -120,6 +129,15 @@ const fmt = {
 };
 
 // ── Stats helpers ───────────────────────────────────────────────────────────
+function formatSprintDistanceRange(row) {
+  if (row?.start_distance == null || row?.end_distance == null) return '';
+  const start = Number(row?.start_distance);
+  const end = Number(row?.end_distance);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return '';
+  const formatDistance = (value) => Number(value.toFixed(2)).toString();
+  return `Distance: ${formatDistance(start)} m → ${formatDistance(end)} m`;
+}
+
 function normalizeSearchText(value) {
   return String(value || '')
     .trim()
@@ -904,20 +922,35 @@ function Stat({ label, value, unit, hint, delta, deltaUnit = '', lowerBetter = f
 // ── Schemas — shipped here so views can introspect column types ─────────────
 const SCHEMAS = {
   sprint_trials_gold: {
-    rows: 93,
-    keyMetrics: ['finish_time', 'velocity_finish', 'velocity_average', 'acceleration', 'velocity_gain_pct'],
+    rows: 0,
+    keyMetrics: [],
     timeCol: 'date',
     athleteCol: 'athlete_id',
     cols: [
-      ['date', 'timestamp'], ['split_time', 'double'], ['finish_time', 'double'],
-      ['test_name', 'string'], ['start_distance', 'double'], ['split_distance', 'double'],
-      ['end_distance', 'double'], ['second_split_time', 'double'],
-      ['first_segment_distance', 'double'], ['second_segment_distance', 'double'],
-      ['total_distance', 'double'], ['velocity_split', 'double'], ['velocity_finish', 'double'],
-      ['velocity_average', 'double'], ['acceleration', 'double'], ['split_ratio', 'double'],
-      ['velocity_gain', 'double'], ['velocity_gain_pct', 'double'],
-      ['acceleration_from_rest_split', 'double'], ['acceleration_from_rest_full', 'double'],
-      ['athlete_id', 'string'],
+      ['trial_id', 'string'], ['athlete_id', 'integer'], ['date', 'timestamp'],
+      ['test_name', 'string'], ['start_distance', 'double'], ['end_distance', 'double'],
+      ['checkpoint_count', 'integer'],
+    ],
+  },
+  sprint_segments_gold: {
+    rows: 0,
+    keyMetrics: [
+      'segment_time', 'average_velocity', 'acceleration_from_rest',
+      'velocity_gain_previous', 'velocity_gain_previous_pct',
+      'velocity_gain_prior_average',
+    ],
+    timeCol: 'date',
+    athleteCol: 'athlete_id',
+    cols: [
+      ['segment_id', 'string'], ['trial_id', 'string'], ['athlete_id', 'integer'],
+      ['date', 'timestamp'], ['test_name', 'string'],
+      ['start_checkpoint_index', 'integer'], ['end_checkpoint_index', 'integer'],
+      ['segment_index', 'integer'], ['start_distance', 'double'], ['end_distance', 'double'],
+      ['segment_distance', 'double'], ['segment_time', 'double'],
+      ['segment_type', 'string'], ['average_velocity', 'double'],
+      ['acceleration_from_rest', 'double'], ['velocity_gain_previous', 'double'],
+      ['velocity_gain_previous_pct', 'double'], ['velocity_gain_prior_average', 'double'],
+      ['is_adjacent', 'boolean'], ['is_full_trial', 'boolean'],
     ],
   },
   adr_encoder_gold: {
@@ -992,12 +1025,12 @@ const SCHEMAS = {
 
 // Pretty labels for known metrics
 const METRIC_LABELS = {
-  finish_time: 'Finish time (s)',
-  split_time: 'Split time (s)',
-  second_split_time: 'Second split time (s)',
-  velocity_split: 'Split velocity (m/s)',
-  velocity_finish: 'Finish velocity (m/s)',
-  velocity_average: 'Avg velocity (m/s)',
+  segment_time: 'Segment time (s)',
+  average_velocity: 'Average velocity (m/s)',
+  acceleration_from_rest: 'Acceleration from rest (m/s²)',
+  velocity_gain_previous: 'Velocity gain vs previous (m/s)',
+  velocity_gain_previous_pct: 'Velocity gain vs previous (%)',
+  velocity_gain_prior_average: 'Velocity gain vs prior average (m/s)',
   acceleration: 'Acceleration (m/s²)',
   velocity_gain_pct: 'Velocity gain (%)',
   vm: 'Mean velocity (m/s)',
@@ -1046,9 +1079,9 @@ const METRIC_LABELS = {
   season_to_date_min_reactive_strength_index: 'Season min RSI',
 };
 const labelFor = (k) => METRIC_LABELS[k] || k.replace(/_/g, ' ');
-const lowerIsBetter = (k) => /^(finish_time|split_time|second_split_time|fatigue|contact_time_ms|contact_time|max_contact_time|avg_contact_time)$/.test(k);
+const lowerIsBetter = (k) => /^(segment_time|finish_time|split_time|second_split_time|fatigue|contact_time_ms|contact_time|max_contact_time|avg_contact_time)$/.test(k);
 
 Object.assign(window, {
   DataProvider, useData, fmt, stats, Sparkline, TrendChart, MultiMetricTrendChart, PowerLoadTrendChart, Histogram, Stat,
-  SCHEMAS, METRIC_LABELS, labelFor, lowerIsBetter,
+  SCHEMAS, METRIC_LABELS, labelFor, lowerIsBetter, formatSprintDistanceRange,
 });

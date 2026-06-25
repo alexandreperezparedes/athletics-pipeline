@@ -2,11 +2,23 @@ from pathlib import Path
 
 
 LIB_SOURCE = (Path(__file__).parent.parent / "website" / "lib.jsx").read_text(encoding="utf-8")
+COACH_SOURCE = (Path(__file__).parent.parent / "website" / "coach.jsx").read_text(encoding="utf-8")
+DASHBOARD_SOURCE = (
+    Path(__file__).parent.parent / "website" / "Athletics Dashboard.html"
+).read_text(encoding="utf-8")
 
 
 def test_dashboard_json_loads_bypass_browser_cache():
     assert "const JSON_FETCH_OPTIONS = { cache: 'no-store' };" in LIB_SOURCE
     assert "fetch(path, JSON_FETCH_OPTIONS)" in LIB_SOURCE
+
+
+def test_dashboard_loads_and_joins_sprint_trials_and_segments():
+    assert "loadJson('./data/sprint_trials.json')" in LIB_SOURCE
+    assert "loadOptionalJson('./data/sprint_segments.json')" in LIB_SOURCE
+    assert "sprintTrialsById" in LIB_SOURCE
+    assert "sprint_trials_gold: sprintTrials" in LIB_SOURCE
+    assert "sprint_segments_gold: resolvedSprintSegments" in LIB_SOURCE
 
 
 def test_dashboard_loads_one_canonical_jump_dataset():
@@ -63,3 +75,12 @@ def test_dashboard_exposes_jump_types_dimension_with_clean_explorer_label():
 def test_dashboard_uses_source_neutral_jump_height_label():
     assert "jump_height_cm: 'Jump height (cm)'" in LIB_SOURCE
     assert "Chronojump height" not in LIB_SOURCE
+
+
+def test_recent_sessions_skip_tables_without_key_metrics():
+    assert "if (!schema?.timeCol || !schema.keyMetrics.length) return;" in COACH_SOURCE
+
+
+def test_dashboard_cache_busts_current_coach_source():
+    assert 'src="lib.jsx?v=coach-ui-20260622"' in DASHBOARD_SOURCE
+    assert 'src="coach.jsx?v=coach-ui-20260622-distance"' in DASHBOARD_SOURCE
