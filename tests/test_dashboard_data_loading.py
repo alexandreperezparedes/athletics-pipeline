@@ -83,4 +83,4 @@ def test_recent_sessions_skip_tables_without_key_metrics():
 
 def test_dashboard_cache_busts_current_coach_source():
     assert 'src="lib.jsx?v=coach-ui-20260622"' in DASHBOARD_SOURCE
-    assert 'src="coach.jsx?v=coach-ui-20260622"' in DASHBOARD_SOURCE
+    assert 'src="coach.jsx?v=coach-ui-20260622-distance"' in DASHBOARD_SOURCE

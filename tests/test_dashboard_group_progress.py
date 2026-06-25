@@ -22,6 +22,6 @@ def test_by_type_chart_handles_lower_is_better_progress_and_renders_percentage()
 
 
 def test_by_type_chart_renders_latest_and_season_best_raw_values():
-    assert "Latest / SB" in COACH_SOURCE
+    assert "Last training best / SB" in COACH_SOURCE
     assert "{fmt.num(g.latestBest, 2)} / {fmt.num(g.seasonBest, 2)}" in COACH_SOURCE
     assert "gridTemplateColumns: '110px 1fr 108px 58px'" in COACH_SOURCE

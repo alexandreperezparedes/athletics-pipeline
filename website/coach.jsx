@@ -24,6 +24,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
   const [distanceFilter, setDistanceFilter] = React.useState('all');
   const [sprintScope, setSprintScope] = React.useState('all');
   const [segmentType, setSegmentType] = React.useState('all');
+  const [comparisonGroup, setComparisonGroup] = React.useState('test');
   const [loadFilter, setLoadFilter] = React.useState('all');
   const [xScaleMode, setXScaleMode] = React.useState('sequence');
   const [showInactive, setShowInactive] = React.useState(false);
@@ -407,8 +408,11 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
     const seasonRows = allTimeBenchmarkRows.filter((r) =>
       Number(r.athlete_id) === athleteNumericId && seasonKeyForRow(r) === currentSeason
     );
-    return groupedSeasonProgress(seasonRows, groupCol, activeMetricSources.length > 1, lower);
-  }, [allTimeBenchmarkRows, athleteNumericId, currentSeason, groupCol, activeMetricSources.length, lower]);
+    const groupKeyForRow = isSprint && comparisonGroup === 'distance'
+      ? sprintDistanceGroupKey
+      : (row) => row[groupCol] || '-';
+    return groupedSeasonProgress(seasonRows, groupKeyForRow, activeMetricSources.length > 1, lower);
+  }, [allTimeBenchmarkRows, athleteNumericId, currentSeason, groupCol, isSprint, comparisonGroup, activeMetricSources.length, lower]);
   const consistencyHistory = React.useMemo(() => {
     const seasonRows = allTimeBenchmarkRows.filter((r) =>
       Number(r.athlete_id) === athleteNumericId && seasonKeyForRow(r) === currentSeason
@@ -690,13 +694,23 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
               )}
             </section>
             <section style={{ border: '1px solid var(--border)', borderRadius: 10, padding: pad }}>
-              <div style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 10 }}>
-                By {groupCol.replace('_', ' ')} | latest training / SB
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
+                <div style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  By {isSprint && comparisonGroup === 'distance' ? 'distance' : groupCol.replace('_', ' ')} | last training best / SB
+                </div>
+                {isSprint && (
+                  <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: 5, overflow: 'hidden', flexShrink: 0 }}>
+                    <button type="button" onClick={() => setComparisonGroup('test')}
+                      style={{ border: 0, borderRight: '1px solid var(--border)', background: comparisonGroup === 'test' ? accent : 'var(--bg)', color: comparisonGroup === 'test' ? '#fff' : 'var(--muted)', padding: '3px 7px', fontSize: 9, cursor: 'pointer' }}>Test name</button>
+                    <button type="button" onClick={() => setComparisonGroup('distance')}
+                      style={{ border: 0, background: comparisonGroup === 'distance' ? accent : 'var(--bg)', color: comparisonGroup === 'distance' ? '#fff' : 'var(--muted)', padding: '3px 7px', fontSize: 9, cursor: 'pointer' }}>Distance</button>
+                  </div>
+                )}
               </div>
               <div className="test-comparison-columns" style={{ display: 'grid', gridTemplateColumns: '110px 1fr 108px 58px', gap: 8, marginBottom: 5, color: 'var(--muted)', fontFamily: 'var(--mono)', fontSize: 9, textTransform: 'uppercase' }}>
                 <span />
                 <span />
-                <span style={{ textAlign: 'right' }}>Latest / SB</span>
+                <span style={{ textAlign: 'right' }}>Last training best / SB</span>
                 <span style={{ textAlign: 'right' }}>Progress</span>
               </div>
               {grouped.length === 0 ? (
@@ -705,7 +719,7 @@ function CoachDashboard({ accent = '#10b981', density = 'regular' }) {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                   {grouped.map((g) => (
                     <div key={g.key} className="test-comparison-columns"
-                      title={`Latest ${fmt.date(g.latestDay)}: ${fmt.num(g.latestBest, 2)} | SB: ${fmt.num(g.seasonBest, 2)}`}
+                      title={`Last training best ${fmt.date(g.latestDay)}: ${fmt.num(g.latestBest, 2)} | SB: ${fmt.num(g.seasonBest, 2)}`}
                       style={{ display: 'grid', gridTemplateColumns: '110px 1fr 108px 58px', alignItems: 'center', gap: 8, fontSize: 12 }}>
                       <span style={{ color: 'var(--fg)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.key}</span>
                       <div style={{ height: 14, background: 'var(--bg-soft)', borderRadius: 3, position: 'relative', overflow: 'hidden' }}>
@@ -1305,10 +1319,20 @@ function TrainingConsistencyChart({ points, width = 400, height = 128, accent = 
   );
 }
 
-function groupedSeasonProgress(rows, groupCol, includeSource, lowerBetter) {
+function sprintDistanceGroupKey(row) {
+  if (row?.start_distance == null || row?.end_distance == null) return null;
+  const start = Number(row?.start_distance);
+  const end = Number(row?.end_distance);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  const formatDistance = (value) => Number(value.toFixed(2)).toString();
+  return `${formatDistance(start)} → ${formatDistance(end)} m`;
+}
+
+function groupedSeasonProgress(rows, groupKeyForRow, includeSource, lowerBetter) {
   const buckets = {};
   rows.forEach((row) => {
-    const group = row[groupCol] || '-';
+    const group = groupKeyForRow(row);
+    if (!group) return;
     const key = includeSource ? `${row._metric_source} | ${group}` : group;
     (buckets[key] ||= []).push(row);
   });

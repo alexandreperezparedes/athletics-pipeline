@@ -82,3 +82,21 @@ def test_consistency_and_test_comparison_stack_on_narrow_screens():
     assert "@container app-view (max-width: 900px)" in DASHBOARD_HTML
     assert ".training-comparison-grid { grid-template-columns: 1fr !important; }" in DASHBOARD_HTML
     assert "@container app-view (max-width: 600px)" in DASHBOARD_HTML
+
+
+def test_sprint_comparison_can_group_by_exact_distance_interval():
+    assert "const [comparisonGroup, setComparisonGroup] = React.useState('test');" in COACH_SOURCE
+    assert "function sprintDistanceGroupKey(row)" in COACH_SOURCE
+    assert "if (row?.start_distance == null || row?.end_distance == null) return null;" in COACH_SOURCE
+    assert "if (!Number.isFinite(start) || !Number.isFinite(end)) return null;" in COACH_SOURCE
+    assert "return `${formatDistance(start)} → ${formatDistance(end)} m`;" in COACH_SOURCE
+    assert "comparisonGroup === 'distance'" in COACH_SOURCE
+    assert ">Test name</button>" in COACH_SOURCE
+    assert ">Distance</button>" in COACH_SOURCE
+    assert "groupedSeasonProgress(seasonRows, groupKeyForRow" in COACH_SOURCE
+
+
+def test_group_comparison_labels_best_result_from_last_training():
+    assert "| last training best / SB" in COACH_SOURCE
+    assert ">Last training best / SB</span>" in COACH_SOURCE
+    assert "title={`Last training best ${fmt.date(g.latestDay)}:" in COACH_SOURCE
