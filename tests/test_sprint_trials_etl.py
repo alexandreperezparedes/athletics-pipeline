@@ -428,9 +428,9 @@ class TestSprintTrialsGoldMetrics:
             # standing start: carrera, 0→30→60 m, split=4.0s finish=7.0s
             ("2025/11/17 20:40:06", 4.0,  7.0,  "AthleteA", "carrera",               0,   30,  60),
             # flying start: tabla, -20→-10→0 m, split=1.39s finish=2.82s
-            ("2026/04/17 20:23:05", 1.39, 2.82, "AthleteB", "Carrera tabla standard", -20, -10,   0),
+            ("2026/04/17 20:23:05", 1.39, 2.82, "AthleteB", "CARRERA TABLA STANDARD", -20, -10,   0),
             # null distances: unrecognised test
-            ("2026/04/17 20:30:00", 1.5,  3.0,  "AthleteC", "Unknown Test",          None, None, None),
+            ("2026/04/17 20:30:00", 1.5,  3.0,  "AthleteC", "unknown TEST",          None, None, None),
         ]
         return spark.createDataFrame(
             data,
@@ -451,6 +451,15 @@ class TestSprintTrialsGoldMetrics:
             "acceleration", "split_ratio", "velocity_gain", "velocity_gain_pct",
         }
         assert expected.issubset(set(gold_df.columns))
+
+    def test_gold_normalizes_test_name_to_initial_uppercase(self, gold_df):
+        labels = {
+            row["athlete_name"]: row["test_name"]
+            for row in gold_df.select("athlete_name", "test_name").collect()
+        }
+        assert labels["AthleteA"] == "Carrera"
+        assert labels["AthleteB"] == "Carrera tabla standard"
+        assert labels["AthleteC"] == "Unknown test"
 
     def test_standing_start_time_and_distance(self, gold_df):
         from pytest import approx

@@ -13,12 +13,16 @@ from __future__ import annotations
 from collections.abc import Mapping
 import argparse
 import re
+import shutil
 from difflib import SequenceMatcher
+from pathlib import Path
 from typing import Any, TypedDict
+from urllib.parse import unquote, urlparse
 
 from loguru import logger
 
 from ...utils.config import config
+from ..flows.exercises.etl import canonical_exercise_id_sql
 from .tables import all_tables
 
 spark = config.get_spark()
@@ -50,6 +54,12 @@ class ColumnMeta(TypedDict):
 
 
 MANUAL_CHANGES: list[ManualChange] = [
+    {
+        "id": "gold_adr_jumping_sessions_drop_table_v01",
+        "table": "gold.adr_jumping_sessions",
+        "op": "drop_table",
+        "params": {},
+    },
     {
         "id": "bronze_raw_ingestion_log_set_tblproperties_column_mapping_v01",
         "table": "bronze.raw_ingestion_log",
@@ -99,6 +109,114 @@ MANUAL_CHANGES: list[ManualChange] = [
         "params": {"old": "fila", "new": "record_row"},
     },
     {
+        "id": "silver_adr_progress_cast_record_date_to_timestamp_v01",
+        "table": "silver.adr_progress",
+        "op": "cast_column",
+        "params": {
+            "column": "record_date",
+            "target_type": "TIMESTAMP",
+            "expression": "try_cast({column} AS TIMESTAMP)",
+        },
+    },
+    {
+        "id": "gold_adr_progress_set_tblproperties_column_mapping_v01",
+        "table": "gold.adr_progress",
+        "op": "set_tblproperties",
+        "params": {
+            "properties": {
+                "delta.columnMapping.mode": "name",
+                "delta.minReaderVersion": "2",
+                "delta.minWriterVersion": "5",
+            }
+        },
+    },
+    {
+        "id": "gold_adr_progress_cast_record_date_to_timestamp_v01",
+        "table": "gold.adr_progress",
+        "op": "cast_column",
+        "params": {
+            "column": "record_date",
+            "target_type": "TIMESTAMP",
+            "expression": "try_cast({column} AS TIMESTAMP)",
+        },
+    },
+    {
+        "id": "gold_adr_encoder_sessions_drop_rebuild_incompatible_v03",
+        "table": "gold.adr_encoder_sessions",
+        "op": "drop_table_if_schema_mismatch",
+        "params": {
+            "column_types": {"exercise_id": "INT"},
+            "absent_columns": ["exercise"],
+            "delete_storage_path": True,
+        },
+    },
+    {
+        "id": "gold_adr_encoder_sessions_set_tblproperties_column_mapping_v01",
+        "table": "gold.adr_encoder_sessions",
+        "op": "set_tblproperties",
+        "params": {
+            "properties": {
+                "delta.columnMapping.mode": "name",
+                "delta.minReaderVersion": "2",
+                "delta.minWriterVersion": "5",
+            }
+        },
+    },
+    {
+        "id": "gold_adr_encoder_sessions_cast_exercise_id_to_int_v01",
+        "table": "gold.adr_encoder_sessions",
+        "op": "cast_column",
+        "params": {
+            "column": "exercise_id",
+            "source_column": "exercise",
+            "target_type": "INT",
+            "expression": canonical_exercise_id_sql("{source_column}"),
+        },
+    },
+    {
+        "id": "gold_adr_encoder_sessions_drop_exercise_v01",
+        "table": "gold.adr_encoder_sessions",
+        "op": "drop_column",
+        "params": {"column": "exercise"},
+    },
+    {
+        "id": "gold_adr_encoder_sessions_cast_exercise_id_long_to_int_v02",
+        "table": "gold.adr_encoder_sessions",
+        "op": "cast_column",
+        "params": {
+            "column": "exercise_id",
+            "target_type": "INT",
+            "expression": (
+                "CASE WHEN try_cast({column} AS INT) IS NOT NULL "
+                "THEN try_cast({column} AS INT) "
+                f"ELSE {canonical_exercise_id_sql('{column}')} END"
+            ),
+        },
+    },
+    {
+        "id": "gold_exercises_set_tblproperties_column_mapping_v01",
+        "table": "gold.exercises",
+        "op": "set_tblproperties",
+        "params": {
+            "properties": {
+                "delta.columnMapping.mode": "name",
+                "delta.minReaderVersion": "2",
+                "delta.minWriterVersion": "5",
+            }
+        },
+    },
+    {
+        "id": "gold_exercises_cast_exercise_id_to_int_v01",
+        "table": "gold.exercises",
+        "op": "cast_column",
+        "params": {
+            "column": "exercise_id",
+            "source_column": "name",
+            "target_type": "INT",
+            "expression": canonical_exercise_id_sql("{source_column}"),
+        },
+    },
+    {
         "id": "silver_rfea_ranking_set_tblproperties_column_mapping_v01",
         "table": "silver.rfea_ranking",
         "op": "set_tblproperties",
@@ -122,7 +240,110 @@ MANUAL_CHANGES: list[ManualChange] = [
         "op": "drop_column",
         "params": {"column": "athlete_id"},
     },
+    {
+        "id": "silver_sprint_trials_set_tblproperties_column_mapping_v01",
+        "table": "silver.sprint_trials",
+        "op": "set_tblproperties",
+        "params": {
+            "properties": {
+                "delta.columnMapping.mode": "name",
+                "delta.minReaderVersion": "2",
+                "delta.minWriterVersion": "5",
+            }
+        },
+    },
+    {
+        "id": "silver_sprint_trials_cast_date_to_timestamp_v01",
+        "table": "silver.sprint_trials",
+        "op": "cast_column",
+        "params": {
+            "column": "date",
+            "target_type": "TIMESTAMP",
+            "expression": (
+                "coalesce("
+                "try_to_timestamp({column}, 'yyyy/MM/dd HH:mm:ss'), "
+                "try_to_timestamp({column}, 'yyyy/MM/dd'), "
+                "try_cast({column} AS TIMESTAMP)"
+                ")"
+            ),
+        },
+    },
+    {
+        "id": "gold_sprint_trials_set_tblproperties_column_mapping_v01",
+        "table": "gold.sprint_trials",
+        "op": "set_tblproperties",
+        "params": {
+            "properties": {
+                "delta.columnMapping.mode": "name",
+                "delta.minReaderVersion": "2",
+                "delta.minWriterVersion": "5",
+            }
+        },
+    },
+    {
+        "id": "gold_sprint_trials_cast_date_to_timestamp_v01",
+        "table": "gold.sprint_trials",
+        "op": "cast_column",
+        "params": {
+            "column": "date",
+            "target_type": "TIMESTAMP",
+            "expression": (
+                "coalesce("
+                "try_to_timestamp({column}, 'yyyy/MM/dd HH:mm:ss'), "
+                "try_to_timestamp({column}, 'yyyy/MM/dd'), "
+                "try_cast({column} AS TIMESTAMP)"
+                ")"
+            ),
+        },
+    },
 ]
+
+SILVER_TIMESTAMP_COLUMNS: dict[str, tuple[str, ...]] = {
+    "silver.athletes": ("_updated_at",),
+    "silver.sprint_trials": ("_updated_at",),
+    "silver.adr_encoder_sessions": ("_updated_at",),
+    "silver.adr_jumping_sessions": ("_updated_at",),
+    "silver.adr_progress": ("_updated_at",),
+    "silver.adr_velocity_profiles": ("_updated_at",),
+    "silver.rfea_ranking": ("_updated_at", "fetched_at"),
+    "silver.rfea_ranking_state": ("_updated_at", "last_crawled_at"),
+}
+
+_COLUMN_MAPPING_PROPERTIES = {
+    "delta.columnMapping.mode": "name",
+    "delta.minReaderVersion": "2",
+    "delta.minWriterVersion": "5",
+}
+_tables_with_column_mapping = {
+    change["table"]
+    for change in MANUAL_CHANGES
+    if change["op"] == "set_tblproperties"
+    and change["params"].get("properties", {}).get("delta.columnMapping.mode") == "name"
+}
+for _table, _columns in SILVER_TIMESTAMP_COLUMNS.items():
+    _id_prefix = _table.replace(".", "_")
+    if _table not in _tables_with_column_mapping:
+        MANUAL_CHANGES.append(
+            {
+                "id": f"{_id_prefix}_set_tblproperties_column_mapping_for_timestamps_v01",
+                "table": _table,
+                "op": "set_tblproperties",
+                "params": {"properties": dict(_COLUMN_MAPPING_PROPERTIES)},
+            }
+        )
+    for _column in _columns:
+        MANUAL_CHANGES.append(
+            {
+                "id": f"{_id_prefix}_cast_{_column}_to_timestamp_v01",
+                "table": _table,
+                "op": "cast_column",
+                "params": {
+                    "column": _column,
+                    "target_type": "TIMESTAMP",
+                    "expression": "try_cast({column} AS TIMESTAMP)",
+                },
+            }
+        )
 
 
 MANUAL_RENAME_ALIASES: dict[str, dict[str, str]] = {
@@ -178,11 +399,17 @@ def _parse_contract_meta(columns_ddl: str) -> dict[str, ColumnMeta]:
 def _pending_rename_targets(table: str) -> set[str]:
     targets: set[str] = set()
     for change in MANUAL_CHANGES:
-        if change.get("table") != table or change.get("op") != "rename_column":
+        if change.get("table") != table:
             continue
-        new_name = str(change.get("params", {}).get("new", "")).strip()
-        if new_name:
-            targets.add(new_name)
+        params = change.get("params", {})
+        if change.get("op") == "rename_column":
+            target = str(params.get("new", "")).strip()
+        elif change.get("op") == "cast_column":
+            target = str(params.get("column", "")).strip()
+        else:
+            target = ""
+        if target:
+            targets.add(target)
     return targets
 
 
@@ -444,13 +671,226 @@ def _apply_drop_column(table: str, params: Mapping[str, Any], dry_run: bool = Fa
     return "applied"
 
 
+def _is_target_type(live_type: str | None, target_type: str) -> bool:
+    if live_type is None:
+        return False
+    normalized = live_type.upper().replace("TYPE()", "")
+    aliases = {
+        "INTEGER": "INT",
+        "LONG": "BIGINT",
+        "BOOLEAN": "BOOLEAN",
+        "DOUBLE": "DOUBLE",
+        "FLOAT": "FLOAT",
+        "STRING": "STRING",
+        "TIMESTAMP": "TIMESTAMP",
+        "DATE": "DATE",
+    }
+    return aliases.get(normalized, normalized) == target_type.upper()
+
+
+def _apply_cast_column(table: str, params: Mapping[str, Any], dry_run: bool = False) -> str:
+    column = str(params.get("column", "")).strip()
+    source_column = str(params.get("source_column", column)).strip()
+    target_type = str(params.get("target_type", "")).strip().upper()
+    expression_template = str(params.get("expression", "")).strip()
+    if (
+        not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", column)
+        or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", source_column)
+        or not re.fullmatch(r"[A-Z][A-Z0-9_]*(?:\(\d+(?:,\s*\d+)?\))?", target_type)
+        or (
+            "{column}" not in expression_template
+            and "{source_column}" not in expression_template
+        )
+    ):
+        logger.warning(f"Skip manual change (invalid cast params): {table}")
+        return "warning"
+
+    temporary = f"{column}__evolution_{target_type.lower()}"
+    quoted_column = f"`{column}`"
+    quoted_source_column = f"`{source_column}`"
+    quoted_temporary = f"`{temporary}`"
+    expression = expression_template.replace("{column}", quoted_column).replace(
+        "{source_column}", quoted_source_column
+    )
+    live_meta = _live_column_meta(table)
+
+    if column in live_meta and _is_target_type(live_meta[column]["type"], target_type):
+        logger.info(
+            f"Skip manual change (already applied) on {table}: "
+            f"CAST COLUMN {column} TO {target_type}"
+        )
+        return "skipped"
+
+    if column not in live_meta:
+        if temporary in live_meta and _is_target_type(
+            live_meta[temporary]["type"], target_type
+        ):
+            action = f"RENAME COLUMN {quoted_temporary} TO {quoted_column}"
+            if dry_run:
+                logger.info(f"[DRY-RUN] Resume manual change on {table}: {action}")
+                return "planned"
+            spark.sql(f"ALTER TABLE {table} {action}")
+            logger.info(f"Resumed manual change on {table}: {action}")
+            return "applied"
+
+        logger.warning(
+            f"Skip manual change (source column missing) on {table}: "
+            f"CAST COLUMN {column} TO {target_type}"
+        )
+        return "warning"
+
+    if source_column != column and source_column not in live_meta:
+        logger.warning(
+            f"Skip manual change (source column missing) on {table}: "
+            f"CAST COLUMN {column} TO {target_type} USING {source_column}"
+        )
+        return "warning"
+
+    if temporary in live_meta and not _is_target_type(
+        live_meta[temporary]["type"], target_type
+    ):
+        logger.warning(
+            f"Skip manual change (temporary column has wrong type) on {table}: "
+            f"{temporary}"
+        )
+        return "warning"
+
+    if dry_run:
+        logger.info(
+            f"[DRY-RUN] Manual change on {table}: CAST COLUMN {column} TO {target_type}"
+        )
+        return "planned"
+
+    invalid_query = (
+        f"SELECT COUNT(*) AS invalid_count FROM {table} "
+        f"WHERE {quoted_column} IS NOT NULL AND {expression} IS NULL"
+    )
+    invalid_row = spark.sql(invalid_query).first()
+    invalid_count = int(invalid_row["invalid_count"])
+    if invalid_count:
+        raise ValueError(
+            f"Cannot cast {table}.{column} to {target_type}: "
+            f"{invalid_count} values cannot be converted"
+        )
+
+    if temporary not in live_meta:
+        spark.sql(
+            f"ALTER TABLE {table} ADD COLUMNS ({quoted_temporary} {target_type})"
+        )
+    spark.sql(f"UPDATE {table} SET {quoted_temporary} = {expression}")
+    spark.sql(f"ALTER TABLE {table} DROP COLUMN {quoted_column}")
+    spark.sql(
+        f"ALTER TABLE {table} RENAME COLUMN {quoted_temporary} TO {quoted_column}"
+    )
+    logger.info(f"Applied manual change on {table}: CAST COLUMN {column} TO {target_type}")
+    return "applied"
+
+
+def _apply_drop_table(table: str, dry_run: bool = False) -> str:
+    action = f"DROP TABLE IF EXISTS {table}"
+    if dry_run:
+        logger.info(f"[DRY-RUN] Manual change on {table}: DROP TABLE")
+        return "planned"
+    spark.sql(action)
+    logger.info(f"Applied manual change on {table}: DROP TABLE")
+    return "applied"
+
+
+def _table_storage_path(table: str) -> Path:
+    schema, table_name = table.rsplit(".", 1) if "." in table else ("default", table)
+    warehouse_dir = spark.conf.get("spark.sql.warehouse.dir").rstrip("/")
+    parsed = urlparse(warehouse_dir)
+    if parsed.scheme == "file":
+        parsed_path = unquote(parsed.path)
+        if re.fullmatch(r"/[A-Za-z]:/.*", parsed_path):
+            parsed_path = parsed_path[1:]
+        base = Path(parsed_path)
+    else:
+        base = Path(warehouse_dir)
+    return base / schema / table_name
+
+
+def _delete_table_storage_path(table: str, dry_run: bool = False) -> str:
+    path = _table_storage_path(table)
+    action = f"DELETE STORAGE PATH {path}"
+    if dry_run:
+        logger.info(f"[DRY-RUN] Manual change on {table}: {action}")
+        return "planned"
+    if not path.exists():
+        logger.info(
+            f"Skip manual change (storage path already absent) on {table}: {path}"
+        )
+        return "skipped"
+    shutil.rmtree(path)
+    logger.info(f"Applied manual change on {table}: {action}")
+    return "applied"
+
+
+def _apply_drop_table_if_schema_mismatch(
+    table: str,
+    params: Mapping[str, Any],
+    dry_run: bool = False,
+) -> str:
+    column_types = params.get("column_types", {})
+    absent_columns = params.get("absent_columns", [])
+    valid_column_types = (
+        isinstance(column_types, Mapping)
+        and all(
+            isinstance(column, str)
+            and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", column)
+            and isinstance(target_type, str)
+            and re.fullmatch(
+                r"[A-Z][A-Z0-9_]*(?:\(\d+(?:,\s*\d+)?\))?",
+                target_type.strip().upper(),
+            )
+            for column, target_type in column_types.items()
+        )
+    )
+    valid_absent_columns = (
+        isinstance(absent_columns, list)
+        and all(
+            isinstance(column, str)
+            and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", column)
+            for column in absent_columns
+        )
+    )
+    if not valid_column_types or not valid_absent_columns:
+        logger.warning(f"Skip manual change (invalid drop mismatch params): {table}")
+        return "warning"
+
+    live_meta = _live_column_meta(table)
+    absent_match = all(column not in live_meta for column in absent_columns)
+    type_mismatch = any(
+        column not in live_meta
+        or not _is_target_type(live_meta[column]["type"], target_type)
+        for column, target_type in column_types.items()
+    )
+    if not absent_match or not type_mismatch:
+        logger.info(
+            f"Skip manual change (schema already compatible) on {table}: DROP TABLE"
+        )
+        return "skipped"
+
+    result = _apply_drop_table(table, dry_run=dry_run)
+    if result in {"applied", "planned"} and params.get("delete_storage_path") is True:
+        _delete_table_storage_path(table, dry_run=dry_run)
+    return result
+
+
 def _apply_manual_change(change: ManualChange, dry_run: bool = False) -> str:
     table = change["table"]
+    op = change["op"]
+    if op in {"drop_table", "drop_table_if_schema_mismatch"}:
+        if not spark.catalog.tableExists(table):
+            logger.info(f"Skip manual change (already applied): {change['id']} ({table})")
+            return "skipped"
+    if op == "drop_table":
+        return _apply_drop_table(table, dry_run=dry_run)
+
     if not spark.catalog.tableExists(table):
         logger.warning(f"Skip manual change (table missing): {change['id']} ({table})")
         return "warning"
 
-    op = change["op"]
     params = change.get("params", {})
 
     if op == "set_tblproperties":
@@ -459,9 +899,58 @@ def _apply_manual_change(change: ManualChange, dry_run: bool = False) -> str:
         return _apply_rename_column(table, params, dry_run=dry_run)
     if op == "drop_column":
         return _apply_drop_column(table, params, dry_run=dry_run)
+    if op == "cast_column":
+        return _apply_cast_column(table, params, dry_run=dry_run)
+    if op == "drop_table_if_schema_mismatch":
+        return _apply_drop_table_if_schema_mismatch(table, params, dry_run=dry_run)
 
     logger.warning(f"Skip manual change (unsupported op): {change['id']} op={op}")
     return "warning"
+
+
+def _summarize_action(message: str) -> str | None:
+    prefixes = (
+        "[DRY-RUN] Auto-evolve ",
+        "[DRY-RUN] Manual change on ",
+        "[DRY-RUN] Resume manual change on ",
+        "Auto-evolved ",
+        "Applied manual change on ",
+        "Resumed manual change on ",
+    )
+    for prefix in prefixes:
+        if message.startswith(prefix):
+            return message.removeprefix(prefix)
+    return None
+
+
+def _log_summary(
+    *,
+    dry_run: bool,
+    stats: EvolutionStats,
+    events: list[tuple[int, str]],
+) -> None:
+    changes = [
+        action
+        for _, message in events
+        if (action := _summarize_action(message)) is not None
+    ]
+    warnings = [message for level, message in events if level >= 30]
+    skipped = stats["auto_skipped"] + stats["manual_skipped"]
+    mode = "DRY-RUN" if dry_run else "APPLY"
+    change_label = "Planned changes" if dry_run else "Applied changes"
+
+    lines = [f"Evolution summary [{mode}]", f"{change_label} ({len(changes)})"]
+    lines.extend(f"- {change}" for change in changes)
+    if not changes:
+        lines.append("- None")
+
+    lines.append(f"Warnings ({len(warnings)})")
+    lines.extend(f"- {warning}" for warning in warnings)
+    if not warnings:
+        lines.append("- None")
+
+    lines.append(f"Already applied / skipped ({skipped})")
+    logger.info("\n".join(lines))
 
 
 def run(dry_run: bool = False) -> EvolutionStats:
@@ -478,60 +967,70 @@ def run(dry_run: bool = False) -> EvolutionStats:
         "warnings": 0,
     }
 
-    for table, columns_ddl in all_tables().items():
-        if spark.catalog.tableExists(table):
-            live_meta = _live_column_meta(table)
-            proposals = _infer_rename_proposals(
-                table=table,
-                live_columns=set(live_meta.keys()),
-                expected_columns=set(_parse_contract_columns(columns_ddl).keys()),
-                live_meta=live_meta,
-                expected_meta=_parse_contract_meta(columns_ddl),
-                manual_aliases=MANUAL_RENAME_ALIASES,
-            )
-            stats["rename_confirmed_proposed"] += len(proposals["confirmed"])
-            stats["rename_possible_flagged"] += len(proposals["possible"])
-            stats["rename_ambiguous_rejected"] += proposals["ambiguous_rejected"][0]["count"]
-
-        result = _auto_add_missing_columns(table, columns_ddl, dry_run=dry_run)
-        if result == "applied":
-            stats["auto_applied"] += 1
-        elif result == "skipped":
-            stats["auto_skipped"] += 1
-        elif result == "planned":
-            stats["auto_planned"] += 1
-        else:
-            stats["warnings"] += 1
-
-    for change in MANUAL_CHANGES:
-        result = _apply_manual_change(change, dry_run=dry_run)
-        if result == "applied":
-            stats["manual_applied"] += 1
-        elif result == "skipped":
-            stats["manual_skipped"] += 1
-        elif result == "planned":
-            stats["manual_planned"] += 1
-        else:
-            stats["warnings"] += 1
-
-    mode = "DRY-RUN" if dry_run else "APPLY"
-    logger.info(
-        "Evolution summary [{}] auto_applied={} auto_planned={} auto_skipped={} "
-        "manual_applied={} manual_planned={} manual_skipped={} "
-        "rename_confirmed_proposed={} rename_possible_flagged={} "
-        "rename_ambiguous_rejected={} warnings={}",
-        mode,
-        stats["auto_applied"],
-        stats["auto_planned"],
-        stats["auto_skipped"],
-        stats["manual_applied"],
-        stats["manual_planned"],
-        stats["manual_skipped"],
-        stats["rename_confirmed_proposed"],
-        stats["rename_possible_flagged"],
-        stats["rename_ambiguous_rejected"],
-        stats["warnings"],
+    events: list[tuple[int, str]] = []
+    sink_id = logger.add(
+        lambda message: events.append(
+            (message.record["level"].no, message.record["message"])
+        ),
+        level="INFO",
+        filter=lambda record: record["name"] == __name__,
     )
+    try:
+        for table, columns_ddl in all_tables().items():
+            if spark.catalog.tableExists(table):
+                live_meta = _live_column_meta(table)
+                proposals = _infer_rename_proposals(
+                    table=table,
+                    live_columns=set(live_meta.keys()),
+                    expected_columns=set(_parse_contract_columns(columns_ddl).keys()),
+                    live_meta=live_meta,
+                    expected_meta=_parse_contract_meta(columns_ddl),
+                    manual_aliases=MANUAL_RENAME_ALIASES,
+                )
+                stats["rename_confirmed_proposed"] += len(proposals["confirmed"])
+                stats["rename_possible_flagged"] += len(proposals["possible"])
+                stats["rename_ambiguous_rejected"] += proposals["ambiguous_rejected"][0][
+                    "count"
+                ]
+
+            result = _auto_add_missing_columns(table, columns_ddl, dry_run=dry_run)
+            if result == "applied":
+                stats["auto_applied"] += 1
+            elif result == "skipped":
+                stats["auto_skipped"] += 1
+            elif result == "planned":
+                stats["auto_planned"] += 1
+            else:
+                stats["warnings"] += 1
+
+        dropped_tables: set[str] = set()
+        for change in MANUAL_CHANGES:
+            table = change["table"]
+            if table in dropped_tables:
+                logger.info(
+                    f"Skip manual change (table dropped in this run): {change['id']} ({table})"
+                )
+                stats["manual_skipped"] += 1
+                continue
+
+            result = _apply_manual_change(change, dry_run=dry_run)
+            if result == "applied":
+                stats["manual_applied"] += 1
+            elif result == "skipped":
+                stats["manual_skipped"] += 1
+            elif result == "planned":
+                stats["manual_planned"] += 1
+            else:
+                stats["warnings"] += 1
+            if (
+                result in {"applied", "planned"}
+                and change["op"] in {"drop_table", "drop_table_if_schema_mismatch"}
+            ):
+                dropped_tables.add(table)
+    finally:
+        logger.remove(sink_id)
+
+    _log_summary(dry_run=dry_run, stats=stats, events=events)
     return stats
 
 

@@ -1,9 +1,9 @@
 """
-ADR full ETL pipeline: Bronze → Silver → Gold.
+ADR encoder ETL pipeline: Bronze -> Silver -> Gold.
 
 Authenticates against the ``adr-encoder`` Firebase project, fetches every
-Firestore collection listed in ``ADR_STEPS``, then promotes each through
-the medallion stack.
+default non-jump Firestore collection listed in ``ADR_STEPS``, then promotes
+each through the medallion stack. Jumping sessions are owned by ``adr-jumps``.
 
 Usage
 -----
@@ -37,9 +37,12 @@ from ....connectors.sources.json import JsonConnector
 from ....connectors.sinks.delta import DeltaSink
 from ....connectors.sinks.json import JSONSink
 from ....utils.config import config
+from ..exercises.etl import ExercisesFlow
 
 
 BRONZE_BATCH_SIZE = 5000
+TABLES_TO_NOT_PROMOTE = {"jumping_sessions"}
+DEFAULT_ADR_COLLECTIONS = ["encoder_sessions", "progress", "velocity_profiles"]
 
 
 def _entity_dir(collection: str) -> str:
@@ -55,7 +58,7 @@ def _read_bronze(collection: str, date: Optional[str] = None):
 
 class AdrFlow(BaseFlow):
     name = "adr"
-    help = "ADR medallion pipeline (Bronze -> Silver -> Gold)"
+    help = "ADR encoder/progress/profile pipeline (Bronze -> Silver -> Gold)"
 
     def __init__(self) -> None:
         super().__init__()
@@ -112,7 +115,7 @@ class AdrFlow(BaseFlow):
             return df
         for step in silver_steps:
             df = step.run(df, collection)
-        df = df.withColumn("_updated_at", sf.lit(datetime.now().isoformat()))
+        df = df.withColumn("_updated_at", sf.current_timestamp())
         DeltaSink().run(df, table=f"silver.adr_{collection}", mode="overwrite")
         logger.info(f"[{collection}] Silver: {df.count()} rows")
         return df
@@ -160,7 +163,7 @@ class AdrFlow(BaseFlow):
     ) -> Dict[str, Dict[str, Any]]:
         _user = user or os.environ.get("ADR_USER", "")
         _password = password or os.environ.get("ADR_PASSWORD", "")
-        _collections = collections or list(ADR_STEPS)
+        _collections = collections or list(DEFAULT_ADR_COLLECTIONS)
         _layers = set(layers or ALL_LAYERS)
 
         results: Dict[str, Dict[str, Any]] = {}
@@ -169,6 +172,12 @@ class AdrFlow(BaseFlow):
 
         if export:
             logger.info(f"[adr] collections selected: {_collections}")
+
+        if "gold" in _layers and "encoder_sessions" in _collections:
+            exercise_kwargs = {"emit_metrics": False, "dependencies": False}
+            if export:
+                exercise_kwargs.update({"export": True, "export_profile": export_profile})
+            ExercisesFlow().run(**exercise_kwargs)
 
         for collection in _collections:
             bronze_path = silver_df = gold_df = None
@@ -179,7 +188,7 @@ class AdrFlow(BaseFlow):
             if "silver" in _layers:
                 silver_df = self.task_silver(collection, date)
 
-            if "gold" in _layers:
+            if "gold" in _layers and collection not in TABLES_TO_NOT_PROMOTE:
                 source = config.get_spark().table(f"silver.adr_{collection}")
                 gold_df = self.task_gold(source, collection)
 

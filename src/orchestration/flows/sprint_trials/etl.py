@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import argparse
 import os
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import pyspark.sql.functions as sf
+from pyspark.sql.window import Window
 from loguru import logger
 
 from ...core.base_flow import BaseFlow, ALL_LAYERS, EXPORT_FILENAMES
@@ -28,6 +28,53 @@ _V1_COMMENT_PATTERN = r"^(.+?)[ \t]+([0-9]+)-([0-9]+)-([0-9]+)$"
 # Embedded distance pattern in Test name. Accepts two or three numbers and allows
 # double-hyphens used to denote negative three-digit numbers ("--120--100-0").
 _TEST_DISTANCE_PATTERN = r"(-{0,2}[\d.]+)-(-{0,2}[\d.]+)(?:-(-{0,2}[\d.]+))?"
+_TRIAL_ID_COLUMNS = [
+    "Date",
+    "athlete_name",
+    "test_name",
+    "start_distance",
+    "split_distance",
+    "end_distance",
+]
+
+
+def _normalized_columns(df):
+    columns = [
+        "Date",
+        "Split",
+        "Finish",
+        "athlete_name",
+        "test_name",
+        "start_distance",
+        "split_distance",
+        "end_distance",
+    ]
+    return columns + [column for column in ("partition",) if column in df.columns]
+
+
+def _parse_trial_date(df):
+    return df.withColumn(
+        "Date",
+        sf.coalesce(
+            sf.to_timestamp("Date", "yyyy/MM/dd HH:mm:ss"),
+            sf.to_timestamp("Date", "yyyy/MM/dd"),
+        ),
+    )
+
+
+def _prefer_latest_trial_versions(df):
+    """Keep the newest Bronze version when a previously ingested trial is corrected."""
+    if "partition" not in df.columns:
+        return df.dropDuplicates()
+
+    latest = Window.partitionBy(*_TRIAL_ID_COLUMNS).orderBy(
+        sf.col("partition").desc()
+    )
+    return (
+        df.withColumn("_trial_version_rank", sf.row_number().over(latest))
+        .filter(sf.col("_trial_version_rank") == 1)
+        .drop("_trial_version_rank", "partition")
+    )
 
 
 def _normalize_v1_format(df):
@@ -56,16 +103,7 @@ def _normalize_v1_format(df):
             ),
         )
     )
-    return df.select(
-        "Date",
-        "Split",
-        "Finish",
-        "athlete_name",
-        "test_name",
-        "start_distance",
-        "split_distance",
-        "end_distance",
-    )
+    return _parse_trial_date(df).select(*_normalized_columns(df))
 
 
 def _normalize_v2_format(df, distance_map, warn_fn):
@@ -129,16 +167,7 @@ def _normalize_v2_format(df, distance_map, warn_fn):
             f"[sprint_trials] Unrecognized test name '{row['test_name']}': distances set to null"
         )
 
-    return df.select(
-        "Date",
-        "Split",
-        "Finish",
-        "athlete_name",
-        "test_name",
-        "start_distance",
-        "split_distance",
-        "end_distance",
-    )
+    return _parse_trial_date(df).select(*_normalized_columns(df))
 
 
 def _bronze_dir() -> str:
@@ -197,10 +226,10 @@ class SprintTrialsFlow(BaseFlow):
                 _normalize_v2_format(v2_df, DISTANCE_MAP, logger.warning)
             )
 
+        normalized = _prefer_latest_trial_versions(normalized)
         for step in silver_steps:
             normalized = step.run(normalized, "sprint_trials")
-        normalized = normalized.dropDuplicates()
-        normalized = normalized.withColumn("_updated_at", sf.lit(datetime.now().isoformat()))
+        normalized = normalized.withColumn("_updated_at", sf.current_timestamp())
         row_count = normalized.count()
         DeltaSink().run(normalized, table="silver.sprint_trials", mode="overwrite")
         logger.info(f"[sprint_trials] Silver: {row_count} rows")

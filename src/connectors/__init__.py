@@ -6,6 +6,7 @@ from .sources import (
     JsonConnector,
     FirebaseConnector,
     RfeaRankingConnector,
+    SQLiteConnector,
 )
 from .sinks import (
     SinkConnector,
@@ -14,3 +15,19 @@ from .sinks import (
     JSONSink,
     DeltaSink,
 )
+
+__all__ = [
+    "SourceConnector",
+    "CSVConnector",
+    "ExcelConnector",
+    "DeltaConnector",
+    "JsonConnector",
+    "FirebaseConnector",
+    "RfeaRankingConnector",
+    "SQLiteConnector",
+    "SinkConnector",
+    "CSVSink",
+    "ExcelSink",
+    "JSONSink",
+    "DeltaSink",
+]

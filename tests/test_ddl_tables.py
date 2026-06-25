@@ -1,6 +1,7 @@
 """Tests for the tables.py DDL registry."""
+import re
 
-from src.orchestration.ddl.tables import SILVER_TABLES, GOLD_TABLES, all_tables
+from src.orchestration.ddl.tables import SILVER_TABLES, GOLD_TABLES, all_tables, table_schema
 from src.utils.config import config
 
 
@@ -17,15 +18,74 @@ def test_silver_tables_all_have_updated_at():
         assert "_updated_at" in ddl, f"{full_name} missing _updated_at"
 
 
+def test_silver_metadata_dates_are_timestamps():
+    for full_name, ddl in SILVER_TABLES.items():
+        assert "_updated_at" in ddl
+        assert "_updated_at" in ddl and "TIMESTAMP" in next(
+            line for line in ddl.splitlines() if "_updated_at" in line
+        ), f"{full_name}._updated_at is not TIMESTAMP"
+
+    assert "fetched_at        TIMESTAMP" in SILVER_TABLES["silver.rfea_ranking"]
+    assert "last_crawled_at TIMESTAMP" in SILVER_TABLES["silver.rfea_ranking_state"]
+
+
 def test_silver_tables_no_ingest_timestamp():
     for full_name, ddl in SILVER_TABLES.items():
         assert "_ingest_timestamp" not in ddl, f"{full_name} still has _ingest_timestamp"
+
+
+def test_sprint_trials_date_is_timestamp_in_silver_and_gold():
+    assert "date           TIMESTAMP" in SILVER_TABLES["silver.sprint_trials"]
+    assert "date                          TIMESTAMP" in GOLD_TABLES["gold.sprint_trials"]
+
+
+def test_adr_progress_record_date_is_timestamp_in_silver_and_gold():
+    assert "record_date     TIMESTAMP" in SILVER_TABLES["silver.adr_progress"]
+    assert "record_date        TIMESTAMP" in GOLD_TABLES["gold.adr_progress"]
 
 
 def test_gold_tables_no_pipeline_meta():
     for full_name, ddl in GOLD_TABLES.items():
         assert "_updated_at" not in ddl, f"{full_name} has stale _updated_at"
         assert "_ingest_timestamp" not in ddl, f"{full_name} has _ingest_timestamp"
+
+
+def test_table_schema_returns_ordered_column_types_without_constraints():
+    schema = table_schema("gold.jump_results")
+
+    assert schema[:3] == [
+        ("jump_id", "string"),
+        ("athlete_id", "int"),
+        ("source_system", "string"),
+    ]
+    assert schema[-1] == ("series_normalized_reactive_bosco_power_w_kg", "double")
+
+
+def test_gold_exercises_uses_generic_numeric_identifier():
+    ddl = GOLD_TABLES["gold.exercises"]
+
+    assert "exercise_id  INT" in ddl
+    assert "name         STRING" in ddl
+    assert "device_type  STRING" in ddl
+    assert "description  STRING" in ddl
+    assert "source_exercise_id" not in ddl
+    assert "_doc_id" not in ddl
+
+
+def test_exercise_mapping_is_internal_silver_table():
+    ddl = SILVER_TABLES["silver.exercise_mappings"]
+
+    assert "accepted_value STRING" in ddl
+    assert "is_default     BOOLEAN" in ddl
+    assert "exercise_id    INT" in ddl
+    assert "gold.exercise_mappings" not in GOLD_TABLES
+
+
+def test_gold_adr_encoder_sessions_only_keeps_exercise_foreign_key():
+    ddl = GOLD_TABLES["gold.adr_encoder_sessions"]
+
+    assert "exercise_id    INT" in ddl
+    assert not re.search(r"^\s*exercise\s+STRING", ddl, re.M)
 
 
 def test_all_tables_bootstrap(tmp_path):

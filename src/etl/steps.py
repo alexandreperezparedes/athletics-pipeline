@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import List, Optional
 
@@ -339,12 +340,171 @@ class NormalizeStep(Step):
     accented characters, without a Python UDF round-trip.
     """
 
-    def __init__(self, source: str, alias: str) -> None:
+    def __init__(self, source: str, alias: Optional[str] = None) -> None:
         self._source = source
-        self._alias = alias
+        self._alias = alias or source
 
     def run(self, df: DataFrame, entity: str) -> DataFrame:
         return df.withColumn(self._alias, _normalize_column(sf.col(self._source)))
+
+
+class GenerateIdStep(Step):
+    """Generate a deterministic MD5 identifier from normalized source columns."""
+
+    def __init__(self, sources: List[str], alias: str) -> None:
+        self._sources = sources
+        self._alias = alias
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        missing = set(self._sources) - set(df.columns)
+        if missing:
+            raise ValueError(f"GenerateIdStep: source columns missing: {sorted(missing)}")
+
+        normalized = [
+            sf.coalesce(sf.lower(sf.trim(sf.col(source).cast("string"))), sf.lit(""))
+            for source in self._sources
+        ]
+        return df.withColumn(self._alias, sf.md5(sf.concat_ws("|", *normalized)))
+
+
+class AlignSchemaStep(Step):
+    """Cast existing columns, fill missing columns with nulls, and order output."""
+
+    def __init__(self, schema: List[tuple[str, str]]) -> None:
+        self._schema = schema
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        return df.select(
+            *[
+                (
+                    sf.col(column).cast(value_type)
+                    if column in df.columns
+                    else sf.lit(None).cast(value_type)
+                ).alias(column)
+                for column, value_type in self._schema
+            ]
+        )
+
+
+class EnsureColumnsStep(Step):
+    """Add missing typed null columns without changing existing columns."""
+
+    def __init__(self, schema: List[tuple[str, str]]) -> None:
+        self._schema = schema
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        for column, value_type in self._schema:
+            if column not in df.columns:
+                df = df.withColumn(column, sf.lit(None).cast(value_type))
+        return df
+
+
+class MapDimensionStep(Step):
+    """Attach dimension columns through an exploded accepted-value mapping.
+
+    Mapping dimensions must contain ``accepted_value``, ``is_default``, and
+    every requested attachment column. Exactly one default row is required.
+    """
+
+    def __init__(
+        self,
+        target: str,
+        source_column: str,
+        attach: List[str],
+        filter: bool = False,
+    ) -> None:
+        self._target = target
+        self._source_column = source_column
+        self._attach = attach
+        self._filter = filter
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        if self._source_column not in df.columns:
+            raise ValueError(f"MapDimensionStep: source column '{self._source_column}' missing")
+
+        mapping = df.sparkSession.table(self._target)
+        required = {"accepted_value", "is_default", *self._attach}
+        missing = required - set(mapping.columns)
+        if missing:
+            raise ValueError(f"MapDimensionStep: mapping columns missing: {sorted(missing)}")
+
+        normalized = "__map_dimension_normalized"
+        matched = "__map_dimension_matched"
+        attach_aliases = {column: f"__map_dimension_{column}" for column in self._attach}
+        lookup = (
+            mapping.filter(~sf.col("is_default"))
+            .withColumn(normalized, _normalize_column(sf.col("accepted_value")))
+            .select(
+                normalized,
+                sf.lit(True).alias(matched),
+                *[
+                    sf.col(column).alias(attach_aliases[column])
+                    for column in self._attach
+                ],
+            )
+        )
+        result = (
+            df.drop(*self._attach)
+            .withColumn(normalized, _normalize_column(sf.col(self._source_column)))
+            .join(lookup, normalized, "left")
+        )
+        if self._filter:
+            result = result.filter(sf.col(matched))
+        else:
+            default = mapping.filter(sf.col("is_default")).first()
+            for column in self._attach:
+                result = result.withColumn(
+                    attach_aliases[column],
+                    sf.when(
+                        sf.col(matched),
+                        sf.col(attach_aliases[column]),
+                    ).otherwise(sf.lit(default[column])),
+                )
+
+        return result.select(
+            *[
+                sf.col(column)
+                for column in result.columns
+                if column not in {normalized, matched, *attach_aliases.values()}
+            ],
+            *[
+                sf.col(attach_aliases[column]).alias(column)
+                for column in self._attach
+            ],
+        )
+
+
+class MapTokenStep(Step):
+    """Map literal complete tokens from one text column into target columns."""
+
+    def __init__(
+        self,
+        source_column: str,
+        mappings: dict[str, str],
+        target_columns: List[str],
+        condition: Optional[str] = None,
+    ) -> None:
+        self._source_column = source_column
+        self._mappings = mappings
+        self._target_columns = target_columns
+        self._condition = condition
+
+    def run(self, df: DataFrame, entity: str) -> DataFrame:
+        source = sf.lower(sf.coalesce(sf.col(self._source_column).cast("string"), sf.lit("")))
+        mapped = sf.lit(None).cast("string")
+        for token, value in reversed(self._mappings.items()):
+            pattern = rf"(^|[^a-z0-9]){re.escape(token.lower())}([^a-z0-9]|$)"
+            mapped = sf.when(source.rlike(pattern), sf.lit(value)).otherwise(mapped)
+
+        should_map = mapped.isNotNull()
+        if self._condition:
+            should_map = sf.expr(self._condition) & should_map
+        return df.withColumns(
+            {
+                target: sf.when(should_map, mapped).otherwise(sf.col(target))
+                for target in self._target_columns
+            }
+        )
 
 
 class LookupStep(Step):

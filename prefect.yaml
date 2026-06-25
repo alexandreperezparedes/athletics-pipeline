@@ -86,15 +86,119 @@ deployments:
         active: false
 
   - name: local
+    entrypoint: src.orchestration.prefect_deployments:chronojump
+    work_pool:
+      name: athletics-local
+      work_queue_name: default
+    parameters:
+      layers: null
+      mode: incremental
+      source_path: null
+      source_strategy: null
+      date: null
+      export: false
+      export_profile: real
+      emit_metrics: true
+      dependencies: true
+    schedules:
+      - cron: "0 20 * * *"
+        timezone: Europe/Madrid
+        active: false
+
+  - name: local
+    entrypoint: src.orchestration.prefect_deployments:jump_results
+    work_pool:
+      name: athletics-local
+      work_queue_name: default
+    parameters:
+      export: false
+      export_profile: real
+      emit_metrics: true
+
+  - name: local
+    entrypoint: src.orchestration.prefect_deployments:jump_types
+    work_pool:
+      name: athletics-local
+      work_queue_name: default
+    parameters:
+      export: false
+      export_profile: real
+      emit_metrics: true
+
+  - name: local
+    entrypoint: src.orchestration.prefect_deployments:adr_jumps
+    work_pool:
+      name: athletics-local
+      work_queue_name: default
+    parameters:
+      layers: null
+      user: null
+      password: null
+      date: null
+      emit_metrics: true
+
+  - name: local
+    entrypoint: src.orchestration.prefect_deployments:chronojump_jumps
+    work_pool:
+      name: athletics-local
+      work_queue_name: default
+    parameters:
+      layers: null
+      mode: incremental
+      source_path: null
+      source_strategy: null
+      date: null
+      emit_metrics: true
+
+  - name: local
+    entrypoint: src.orchestration.prefect_deployments:jumps
+    work_pool:
+      name: athletics-local
+      work_queue_name: default
+    parameters:
+      layers: null
+      user: null
+      password: null
+      mode: incremental
+      source_path: null
+      source_strategy: null
+      date: null
+      export: false
+      export_profile: real
+      emit_metrics: true
+      dependencies: true
+    schedules:
+      - cron: "15 20 * * *"
+        timezone: Europe/Madrid
+        active: false
+
+  - name: local
+    entrypoint: src.orchestration.prefect_deployments:exercises
+    work_pool:
+      name: athletics-local
+      work_queue_name: default
+    parameters:
+      emit_metrics: true
+
+  - name: local
     entrypoint: src.orchestration.prefect_deployments:export_sync
     work_pool:
       name: athletics-local
       work_queue_name: default
     parameters:
       profile: real
+      refresh: false
       emit_metrics: true
       dependencies: true
     schedules:
       - cron: "30 7 * * *"
         timezone: Europe/Madrid
         active: false
+
+  - name: local
+    entrypoint: src.orchestration.prefect_deployments:schema_evolution
+    work_pool:
+      name: athletics-local
+      work_queue_name: default
+    parameters:
+      dry_run: true

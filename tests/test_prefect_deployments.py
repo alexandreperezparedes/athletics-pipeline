@@ -2,6 +2,7 @@ import subprocess
 import sys
 
 from src.orchestration import prefect_deployments as deployments
+from src.orchestration.ddl import evolution as ddl_evolution
 
 
 def test_deployment_entrypoints_load_as_prefect_flows():
@@ -12,7 +13,15 @@ def test_deployment_entrypoints_load_as_prefect_flows():
         "src.orchestration.prefect_deployments:sprint_trials": "sprint-trials",
         "src.orchestration.prefect_deployments:adr": "adr",
         "src.orchestration.prefect_deployments:rfea_ranking": "rfea-ranking",
+        "src.orchestration.prefect_deployments:chronojump": "chronojump",
+        "src.orchestration.prefect_deployments:jumps": "jumps",
+        "src.orchestration.prefect_deployments:adr_jumps": "adr-jumps",
+        "src.orchestration.prefect_deployments:chronojump_jumps": "chronojump-jumps",
+        "src.orchestration.prefect_deployments:jump_types": "jump-types",
+        "src.orchestration.prefect_deployments:jump_results": "jump-results",
+        "src.orchestration.prefect_deployments:exercises": "exercises",
         "src.orchestration.prefect_deployments:export_sync": "export-sync",
+        "src.orchestration.prefect_deployments:schema_evolution": "schema-evolution",
     }
 
     for entrypoint, name in expected_names.items():
@@ -132,10 +141,92 @@ def test_rfea_entrypoint_passes_resume_parameters(monkeypatch):
     assert calls[0]["dependencies"] is True
 
 
+def test_chronojump_entrypoint_passes_source_and_mode(monkeypatch):
+    calls = []
+    monkeypatch.setattr(deployments, "ChronojumpFlow", lambda: _FakeFlow(calls))
+
+    _call_entrypoint(
+        deployments.chronojump,
+        layers=["bronze"],
+        mode="incremental",
+        source_path="chronojump.db",
+        source_strategy="snapshot_file",
+    )
+
+    assert calls[0]["mode"] == "incremental"
+    assert calls[0]["source_path"] == "chronojump.db"
+    assert calls[0]["source_strategy"] == "snapshot_file"
+
+
+def test_jumps_entrypoint_passes_source_and_use_case_parameters(monkeypatch):
+    calls = []
+    monkeypatch.setattr(deployments, "JumpsFlow", lambda: _FakeFlow(calls))
+
+    _call_entrypoint(
+        deployments.jumps,
+        layers=["gold"],
+        mode="incremental",
+        source_path="chronojump.db",
+        user="adr-user",
+        password="adr-password",
+        date="20260102",
+        export=True,
+    )
+
+    assert calls[0]["export"] is True
+    assert calls[0]["layers"] == ["gold"]
+    assert calls[0]["mode"] == "incremental"
+    assert calls[0]["source_path"] == "chronojump.db"
+    assert calls[0]["user"] == "adr-user"
+    assert calls[0]["password"] == "adr-password"
+    assert calls[0]["date"] == "20260102"
+    assert calls[0]["dependencies"] is True
+
+
 def test_export_sync_entrypoint_defaults_real_profile(monkeypatch):
     calls = []
     monkeypatch.setattr(deployments, "ExportSyncFlow", lambda: _FakeFlow(calls))
 
     _call_entrypoint(deployments.export_sync)
 
-    assert calls == [{"profile": "real", "emit_metrics": True, "dependencies": True}]
+    assert calls == [
+        {"profile": "real", "refresh": False, "emit_metrics": True, "dependencies": True}
+    ]
+
+
+def test_export_sync_entrypoint_can_refresh_exports(monkeypatch):
+    calls = []
+    monkeypatch.setattr(deployments, "ExportSyncFlow", lambda: _FakeFlow(calls))
+
+    _call_entrypoint(deployments.export_sync, profile="real", refresh=True)
+
+    assert calls[0]["refresh"] is True
+
+
+def test_schema_evolution_entrypoint_runs_ddl_evolution(monkeypatch):
+    calls = []
+    prefect_logs = []
+
+    class _FakePrefectLogger:
+        def log(self, level, message):
+            prefect_logs.append((level, message))
+
+    def _run_evolution(dry_run=False):
+        ddl_evolution.logger.info("[DRY-RUN] Manual change on silver.sample: DROP COLUMN old")
+        calls.append(dry_run)
+        return {"manual_planned": 2}
+
+    monkeypatch.setattr(deployments, "get_run_logger", lambda: _FakePrefectLogger())
+    monkeypatch.setattr(
+        ddl_evolution,
+        "run",
+        _run_evolution,
+    )
+
+    result = _call_entrypoint(deployments.schema_evolution, dry_run=True)
+
+    assert calls == [True]
+    assert result == {"manual_planned": 2}
+    assert prefect_logs == [
+        (20, "[DRY-RUN] Manual change on silver.sample: DROP COLUMN old")
+    ]

@@ -22,13 +22,14 @@ from __future__ import annotations
 SILVER_TABLES: dict[str, str] = {
     "silver.athletes": """
         athlete_id       INT     NOT NULL,
+        is_active        BOOLEAN,
         alias            STRING  NOT NULL,
         alias_normalized STRING  NOT NULL,
         alias_source     STRING  NOT NULL,
-        _updated_at      STRING  NOT NULL
+        _updated_at      TIMESTAMP NOT NULL
     """,
     "silver.sprint_trials": """
-        date           STRING,
+        date           TIMESTAMP,
         split_time     DOUBLE,
         finish_time    DOUBLE,
         athlete_name   STRING,
@@ -36,7 +37,7 @@ SILVER_TABLES: dict[str, str] = {
         start_distance DOUBLE,
         split_distance DOUBLE,
         end_distance   DOUBLE,
-        _updated_at    STRING NOT NULL
+        _updated_at    TIMESTAMP NOT NULL
     """,
     "silver.adr_encoder_sessions": """
         session_id      STRING,
@@ -56,7 +57,7 @@ SILVER_TABLES: dict[str, str] = {
         fatigue         DOUBLE,
         pct_1rm         DOUBLE,
         exercise_id     STRING,
-        _updated_at     STRING NOT NULL
+        _updated_at     TIMESTAMP NOT NULL
     """,
     "silver.adr_jumping_sessions": """
         session_id       STRING,
@@ -73,7 +74,7 @@ SILVER_TABLES: dict[str, str] = {
         load             DOUBLE,
         exercise         STRING,
         exercise_id      STRING,
-        _updated_at      STRING NOT NULL
+        _updated_at      TIMESTAMP NOT NULL
     """,
     "silver.adr_progress": """
         _doc_id         STRING,
@@ -82,9 +83,9 @@ SILVER_TABLES: dict[str, str] = {
         previous_1rm    DOUBLE,
         progression_1rm ARRAY<DOUBLE>,
         progression_1rm_text STRING,
-        record_date     STRING,
+        record_date     TIMESTAMP,
         record_row      STRING,
-        _updated_at     STRING NOT NULL
+        _updated_at     TIMESTAMP NOT NULL
     """,
     "silver.adr_velocity_profiles": """
         _doc_id        STRING,
@@ -101,7 +102,7 @@ SILVER_TABLES: dict[str, str] = {
         velocity_ms    DOUBLE,
         pct_1rm        DOUBLE,
         power_w        DOUBLE,
-        _updated_at    STRING NOT NULL
+        _updated_at    TIMESTAMP NOT NULL
     """,
     "silver.rfea_ranking": """
         rfea_athlete_id   STRING,
@@ -134,19 +135,109 @@ SILVER_TABLES: dict[str, str] = {
         source_url        STRING,
         page_number       INT,
         filters           STRING,
-        fetched_at        STRING,
+        fetched_at        TIMESTAMP,
         scope_key         STRING,
         row_hash          STRING,
-        _updated_at       STRING NOT NULL
+        _updated_at       TIMESTAMP NOT NULL
     """,
     "silver.rfea_ranking_state": """
         scope_key       STRING,
         last_page       INT,
         last_seen_hash  STRING,
-        last_crawled_at STRING,
+        last_crawled_at TIMESTAMP,
         status          STRING,
         error_count     INT,
-        _updated_at     STRING NOT NULL
+        _updated_at     TIMESTAMP NOT NULL
+    """,
+    "silver.chronojump_sessions": """
+        source_session_id INT,
+        session_name      STRING,
+        place             STRING,
+        session_date      DATE,
+        comments          STRING,
+        _updated_at       TIMESTAMP NOT NULL
+    """,
+    "silver.chronojump_persons": """
+        source_person_id INT,
+        _athlete_name    STRING,
+        sex              STRING,
+        birth_date       DATE,
+        description      STRING,
+        _updated_at      TIMESTAMP NOT NULL
+    """,
+    "silver.exercise_mappings": """
+        accepted_value STRING,
+        is_default     BOOLEAN,
+        exercise_id    INT,
+        _updated_at    TIMESTAMP NOT NULL
+    """,
+    "silver.jump_type_mappings": """
+        accepted_value STRING,
+        is_default     BOOLEAN,
+        jump_type_id   INT,
+        _updated_at    TIMESTAMP NOT NULL
+    """,
+    "silver.chronojump_person_sessions": """
+        source_person_session_id INT,
+        source_person_id         INT,
+        source_session_id        INT,
+        height_cm                DOUBLE,
+        weight_kg                DOUBLE,
+        comments                 STRING,
+        _updated_at              TIMESTAMP NOT NULL
+    """,
+    "silver.chronojump_jump_types": """
+        jump_type         STRING,
+        start_in          INT,
+        weight            INT,
+        description       STRING,
+        _updated_at       TIMESTAMP NOT NULL
+    """,
+    "silver.chronojump_reactive_jump_types": """
+        jump_type         STRING,
+        start_in          INT,
+        weight            INT,
+        jumps_limited     INT,
+        fixed_value       DOUBLE,
+        description       STRING,
+        _updated_at       TIMESTAMP NOT NULL
+    """,
+    "silver.chronojump_jumps": """
+        source_jump_id    INT,
+        source_person_id  INT,
+        source_session_id INT,
+        jump_type         STRING,
+        flight_time       DOUBLE,
+        contact_time      DOUBLE,
+        fall              DOUBLE,
+        weight            DOUBLE,
+        description       STRING,
+        angle             DOUBLE,
+        simulated         INT,
+        test_datetime     TIMESTAMP,
+        _updated_at       TIMESTAMP NOT NULL
+    """,
+    "silver.chronojump_reactive_jumps": """
+        source_jump_id    INT,
+        source_person_id  INT,
+        source_session_id INT,
+        jump_type         STRING,
+        max_flight_time   DOUBLE,
+        max_contact_time  DOUBLE,
+        fall              DOUBLE,
+        weight            DOUBLE,
+        description       STRING,
+        avg_flight_time   DOUBLE,
+        avg_contact_time  DOUBLE,
+        flight_times      STRING,
+        contact_times     STRING,
+        jumps             INT,
+        total_time        DOUBLE,
+        limited           STRING,
+        angle_string      STRING,
+        simulated         INT,
+        test_datetime     TIMESTAMP,
+        _updated_at       TIMESTAMP NOT NULL
     """,
 }
 
@@ -154,6 +245,7 @@ SILVER_TABLES: dict[str, str] = {
 GOLD_TABLES: dict[str, str] = {
     "gold.athletes": """
         id            INT     NOT NULL,
+        is_active     BOOLEAN,
         name_viz      STRING,
         full_name     STRING,
         name          STRING,
@@ -164,7 +256,7 @@ GOLD_TABLES: dict[str, str] = {
         profile       STRING
     """,
     "gold.sprint_trials": """
-        date                          STRING,
+        date                          TIMESTAMP,
         split_time                    DOUBLE,
         finish_time                   DOUBLE,
         test_name                     STRING,
@@ -199,27 +291,10 @@ GOLD_TABLES: dict[str, str] = {
         one_rm         DOUBLE,
         power          DOUBLE,
         load           DOUBLE,
-        exercise       STRING,
         fatigue        DOUBLE,
         pct_1rm        DOUBLE,
-        exercise_id    STRING,
+        exercise_id    INT,
         athlete_id     INT
-    """,
-    "gold.adr_jumping_sessions": """
-        session_id       STRING,
-        session_name     STRING,
-        test_date        TIMESTAMP,
-        index            INT,
-        jump_type        STRING,
-        flight_time_ms   DOUBLE,
-        height_cm        DOUBLE,
-        contact_time_ms  DOUBLE,
-        rsi              DOUBLE,
-        box_height_cm    DOUBLE,
-        load             DOUBLE,
-        exercise         STRING,
-        exercise_id      STRING,
-        athlete_id       INT
     """,
     "gold.adr_progress": """
         _doc_id            STRING,
@@ -227,7 +302,7 @@ GOLD_TABLES: dict[str, str] = {
         previous_1rm       DOUBLE,
         progression_1rm    ARRAY<DOUBLE>,
         progression_1rm_text STRING,
-        record_date        STRING,
+        record_date        TIMESTAMP,
         record_row         STRING,
         improvement        DOUBLE,
         progression_points INT,
@@ -253,6 +328,12 @@ GOLD_TABLES: dict[str, str] = {
         est_1rm_kg      DOUBLE,
         athlete_id      INT
     """,
+    "gold.exercises": """
+        exercise_id  INT,
+        name         STRING,
+        device_type  STRING,
+        description  STRING
+    """,
     "gold.rfea_ranking": """
         athlete_id        INT,
         athlete_name      STRING,
@@ -269,9 +350,62 @@ GOLD_TABLES: dict[str, str] = {
         city              STRING,
         event_date        DATE
     """,
+    "gold.jump_types": """
+        jump_type_id     INT,
+        name             STRING,
+        variant          STRING,
+        description      STRING,
+        description_long STRING
+    """,
+    "gold.jump_results": """
+        jump_id               STRING,
+        athlete_id            INT,
+        source_system         STRING,
+        source_record_id      STRING,
+        session_id            STRING,
+        session_name          STRING,
+        date                  TIMESTAMP,
+        jump_type_id           INT,
+        series_jump_number    INT,
+        flight_time           DOUBLE,
+        contact_time          DOUBLE,
+        jump_height_cm        DOUBLE,
+        rsi                   DOUBLE,
+        body_weight_kg        DOUBLE,
+        extra_weight_kg       DOUBLE,
+        extra_weight_percent  DOUBLE,
+        initial_speed_ms      DOUBLE,
+        q_index               DOUBLE,
+        dj_index              DOUBLE,
+        dynamic_rebound_index DOUBLE,
+        stiffness             DOUBLE,
+        jump_power_w          DOUBLE,
+        jump_power_formula    STRING,
+        normalized_power_w_kg DOUBLE,
+        box_height_cm         DOUBLE,
+        fall_height_cm        DOUBLE,
+        series_id             INT,
+        series_jump_count     INT,
+        series_total_time     DOUBLE,
+        series_avg_flight_time DOUBLE,
+        series_max_flight_time DOUBLE,
+        series_avg_contact_time DOUBLE,
+        series_max_contact_time DOUBLE,
+        series_reactive_bosco_power_w DOUBLE,
+        series_normalized_reactive_bosco_power_w_kg DOUBLE
+    """,
 }
 
 
 def all_tables() -> dict[str, str]:
     """Return SILVER_TABLES | GOLD_TABLES merged."""
     return {**SILVER_TABLES, **GOLD_TABLES}
+
+
+def table_schema(table: str) -> list[tuple[str, str]]:
+    """Return ordered Spark column types from a registered table DDL."""
+    return [
+        (parts[0], parts[1].lower())
+        for line in all_tables()[table].splitlines()
+        if (parts := line.strip().rstrip(",").split())
+    ]

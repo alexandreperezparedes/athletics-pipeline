@@ -6,6 +6,7 @@ from .json import JsonConnector
 from .rest_api import RestApiConnector
 from .firebase import FirebaseConnector
 from .rfea_ranking import RfeaRankingConnector
+from .sqlite import SQLiteConnector, SQLiteReadSession
 
 __all__ = [
     "SourceConnector",
@@ -16,4 +17,6 @@ __all__ = [
     "RestApiConnector",
     "FirebaseConnector",
     "RfeaRankingConnector",
+    "SQLiteConnector",
+    "SQLiteReadSession",
 ]

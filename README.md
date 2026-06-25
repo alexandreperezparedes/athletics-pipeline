@@ -13,7 +13,7 @@ The goal is to produce reliable, analysis-ready athlete datasets that can suppor
 - Keep orchestration lightweight with Prefect deployments, mirroring production-style scheduled jobs while remaining easy to run in a local or self-hosted environment.
 - Export curated Gold datasets as JSON so the dashboard can consume stable, profiled outputs.
 
-The repository hosts pipelines for **athletes** (canonical roster + alias lookup), **sprint trials** (raw CSV drops), **ADR** (Firebase Firestore), **RFEA ranking** (ranking scrape/cache flow), and **export sync** (publishes profiled JSON exports to the bundled website assets).
+The repository hosts pipelines for **athletes** (canonical roster + alias lookup), **sprint trials** (raw CSV drops), **ADR** (Firebase Firestore), **RFEA ranking** (ranking scrape/cache flow), **Chronojump** (SQLite extraction and jump analysis), and **export sync** (publishes profiled JSON exports to the bundled website assets).
 
 ## Medallion Layers
 
@@ -45,6 +45,7 @@ athletics-pipeline/
 │   │       ├── sprint_trials/       # SprintTrialsFlow + step queries
 │   │       ├── adr/                 # AdrFlow + step queries (Firebase)
 │   │       ├── rfea_ranking/        # RfeaRankingFlow + ranking scrape/cache steps
+│   │       ├── chronojump/           # ChronojumpFlow + SQLite table manifest
 │   │       └── export_sync/         # ExportSyncFlow for website data publishing
 │   └── utils/              # config singleton (Spark + paths) + text normalization
 ├── tests/                  # pytest suite (Spark-backed)
@@ -60,7 +61,14 @@ athletics-pipeline/
 | `sprint_trials` | CSVs in `data/raw/sprint_trials/` | `data/bronze/sprint_trials/partition=YYYYMMDD/<file>.csv`, hash-tracked in `bronze.raw_ingestion_log` | `silver.sprint_trials`, `gold.sprint_trials` (incl. `athlete_id` via `LookupStep`) |
 | `adr` | Firebase Firestore (`adr-encoder` project) | `data/bronze/adr/<collection>/partition=YYYYMMDD/*.jsonl` | `silver.adr_<collection>`, `gold.adr_<collection>` (incl. `athlete_id` via `LookupStep`) |
 | `rfea-ranking` | RFEA ranking web endpoints | `data/bronze/rfea_ranking/` JSON artifacts + `data/bronze/rfea_ranking_state/` state artifacts | `silver.rfea_ranking`, `gold.rfea_ranking` |
+| `chronojump` | Chronojump SQLite database (`2.46+`) | Append-only `bronze.chronojump_<source_table>` Delta tables + `data/bronze/chronojump_state/` control state | Jump-focused `silver.chronojump_*` |
+| `jump-results` | ADR and Chronojump Silver jump measurements | Existing source-specific Silver tables | Canonical one-physical-jump-per-row `gold.jump_results` |
+| `jumps` | ADR and Chronojump jump sources | Runs both source-specific Bronze/Silver flows when dependencies are enabled | Regenerates `gold.jump_types` and `gold.jump_results` |
 | `export-sync` | Configured export profile path | N/A | Copies selected profiled exports into `website/data/` |
+
+`gold.jump_results` is the canonical jump-analysis contract. It unifies jump
+types, units, RSI, identifiers, and lineage across ADR and Chronojump. The
+source-specific Gold jump tables are retired in favor of this canonical table.
 
 `AthletesFlow.dependants` declares that a successful silver-layer rebuild triggers gold-only re-runs of `SprintTrialsFlow` and `AdrFlow`, so their `LookupStep`s pick up new aliases automatically.
 
@@ -135,10 +143,15 @@ athletes/local
 sprint-trials/local
 adr/local
 rfea-ranking/local
+chronojump/local-incremental
+chronojump/local-full
 export-sync/local
+schema-evolution/local
 ```
 
-Schedules are defined but paused by default. Manual runs from the UI or CLI use the same deployment as future scheduled runs, so history stays in one place.
+ETL schedules are defined but paused by default. `schema-evolution/local` is
+manual-only and defaults to `dry_run=true`; set it to `false` after reviewing
+the planned changes.
 
 Useful environment variables:
 
@@ -189,6 +202,26 @@ uv run python -m src.orchestration.flows rfea-ranking --mode season --season 202
 uv run python -m src.orchestration.flows rfea-ranking --mode delta --season 2025
 ```
 
+### Chronojump SQLite
+
+Configure `chronojump.source_path` in `configs/config.yaml`, then choose how the source is read. Relative paths are resolved from the repository root, so `data/chronojump/chronojump.db` means `C:/vila_atletismo/athletics-pipeline/data/chronojump/chronojump.db` in this workspace. It should point to `chronojump.db`, not to `chronojump_running`.
+
+- `snapshot_file`: reads a database copy supplied by the user.
+- `live_snapshot`: uses SQLite backup facilities to take a consistent temporary snapshot of an operational database before extraction.
+
+```bash
+uv run python -m src.orchestration.flows chronojump --inspect-metadata
+uv run python -m src.orchestration.flows chronojump --mode full
+uv run python -m src.orchestration.flows chronojump --mode incremental
+uv run python -m src.orchestration.flows chronojump --mode full --source-path "C:/data/chronojump.db" --source-strategy snapshot_file
+```
+
+`--inspect-metadata` uses the configured source by default and prints a read-only JSON report of available tables, columns, row counts, incremental-key coverage, and aggregate force-sensor file-reference counts. It does not expose row values or write Bronze, Silver, Gold, or checkpoint state.
+
+`full` appends a complete relational source snapshot and is required before curated layers are built. `incremental` appends newly keyed records since the last successful extraction. Because Chronojump does not expose a dependable modification timestamp for all tables, edits and deletions become authoritative through later `full` loads.
+
+The initial compatibility baseline is Chronojump database version `2.46`. The flow extracts declared persisted SQLite tables that are present and capability-gates later tables; for example, `fourPlatforms` was added after `2.46`. V1 curates populated jump and reactive-jump results. Force-sensor tables can still be captured in Bronze when present, but no force-sensor analytical outputs are produced until a populated source is available for validation.
+
 ### Export sync
 ```powershell
 # Step 1: export a flow to the configured profile path
@@ -205,6 +238,28 @@ uv run python -m src.orchestration.flows export-sync --profile real
 
 If sync fails because exports are missing, run the ETL export step first.
 
+### Local website
+
+The bundled dashboard is a static site served from `website/`. Start it from the repository root:
+
+```powershell
+uv run python -m http.server 8000 --directory website
+```
+
+Then open:
+
+```text
+http://127.0.0.1:8000/Athletics%20Dashboard.html
+```
+
+If `uv` is not available in the current shell but the project virtual environment already exists, use:
+
+```powershell
+.\.venv\Scripts\python.exe -m http.server 8000 --directory website
+```
+
+After frontend changes, hard-refresh the browser with `Ctrl + F5` so cached JSX files are reloaded.
+
 ### Catalog DDL
 ```powershell
 uv run python -m src.orchestration.ddl              # create silver / gold databases
@@ -215,7 +270,8 @@ uv run python -m src.orchestration.ddl --reset      # drop all silver/gold table
 
 Schema evolution uses a strict-safety strategy:
 - auto-mode applies additive `ADD COLUMNS` only
-- rename/property operations are explicit via `MANUAL_CHANGES`
+- rename/property/type-cast operations are explicit via `MANUAL_CHANGES`
+- type casts reject unconvertible values before mutating the table
 
 See the full operational guide: `docs/ddl-evolution-guide.md`.
 

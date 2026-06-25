@@ -57,6 +57,17 @@ def test_csv_connector_directory_attaches_source_file(tmp_path):
     assert files_in_df == {"a.csv", "b.csv"}
 
 
+def test_csv_connector_directory_attaches_partition(tmp_path):
+    from src.connectors.sources.csv import CSVConnector
+    partition = tmp_path / "partition=20260101"
+    partition.mkdir(parents=True)
+    (partition / "a.csv").write_text("col1,col2\n1,2\n", encoding="utf-8")
+
+    row = CSVConnector().run(str(tmp_path), mode="latest").first()
+
+    assert row["partition"] == "20260101"
+
+
 def test_excel_connector_reads_tmp_excel(tmp_path):
     # Create a small Excel file using openpyxl.
     from openpyxl import Workbook

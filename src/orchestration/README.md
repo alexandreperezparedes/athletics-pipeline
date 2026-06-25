@@ -9,6 +9,9 @@ uv run python -m src.orchestration.flows athletes
 uv run python -m src.orchestration.flows sprint-trials --layer silver gold --date 20251117
 uv run python -m src.orchestration.flows adr --collections encoder_sessions
 uv run python -m src.orchestration.flows rfea-ranking --mode season --season 2025
+uv run python -m src.orchestration.flows chronojump --mode full
+uv run python -m src.orchestration.flows chronojump --mode incremental
+uv run python -m src.orchestration.flows chronojump --inspect-metadata
 uv run python -m src.orchestration.flows export-sync --profile sample
 ```
 
@@ -22,4 +25,4 @@ uv run python -m src.orchestration.ddl --reset      # drop all silver/gold table
 
 Cascade: `BaseFlow.dependants` is a list of `Dependant(factory, triggered_by_layer, layers_to_run)` entries. After the originating flow finishes its `triggered_by_layer`, each dependant's listed layers are invoked. `AthletesFlow` uses this so a `silver.athletes` rebuild fans out to `gold` re-runs of `SprintTrialsFlow` and `AdrFlow`.
 
-Prefect: when `prefect` is importable, `BaseFlow.make_task` and the surrounding wrapper apply `@task`/`@flow` decorators automatically. Without Prefect, calls execute synchronously through `_ImmediateFuture`. No code changes are needed to switch.
+Prefect: when `prefect` is importable, `BaseFlow.make_task` and the surrounding wrapper apply `@task`/`@flow` decorators automatically. Without Prefect, calls execute synchronously through `_ImmediateFuture`. Chronojump exposes separate paused `full` and `incremental` deployments so authoritative snapshots and routine append loads can be scheduled independently.
